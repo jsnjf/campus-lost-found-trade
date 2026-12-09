@@ -7,7 +7,11 @@
 
 ## 1. 一句话现状
 
-前端页面已经能跑通完整交易主线（拾物 → 到期草稿 → 审核上架 → 预约 → 取消/成交 → 归属异议），并由浏览器自动化真实点击验收过；**此前缺的三个前端入口（草稿换图、认领期限调整、订单页联系拾得者）已补齐，两个 UI 缺陷（筛选框英文、草稿标题外泄内部命名）已修**，代码已推送到 GitHub `main`。后端模型识别仍处降级状态。
+前端页面已经能跑通完整交易主线（拾物 → 到期草稿 → 审核上架 → 预约 → 取消/成交 → 归属异议），并由浏览器自动化真实点击验收过；**三个前端入口（草稿换图、认领期限调整、订单页联系拾得者）已补齐，两个 UI 缺陷（筛选框英文、草稿标题外泄内部命名）已修**，代码已推送到 GitHub `main`。
+
+**截至 2026-12-09 22:15，本地能做的活已经收口**：P0（推仓库、锁依赖、跑门禁）与 P1（用户可见缺口）全部完成，两把锁的核心版本已对齐，指向「已完成项」的过期文档已清干净，本地门禁 7/7 全绿（ruff / pip-audit 0 漏洞 / 评测 F1 78.0% / pytest 523 passed / 前端 type-check + 8 单测 + build）。
+
+**剩下的三件大事都不在本地**：① 容器化从没构建过（唯一零门禁覆盖的环节），而且两个后端 `Dockerfile` 口径打架；② 真实 MySQL 路径与 Linux 环境未验证（本地库是 SQLite，`tests/db_tests` 自动 skip）；③ 模型识别全降级（`weights/` 为空、torch 未装），论文卖点在演示时不成立。**完整待办见 §7.1**，按风险排序、带验收标准。
 
 ---
 
@@ -36,7 +40,7 @@
 >
 > 两个 `.txt` 都只是范围约束的**源文件，不要直接装**。改依赖后必须重新 `pip-compile` 生成对应 lock，命令写在文件头部注释里。
 >
-> 已知偏差：全量 `requirements.lock` 生成于 2026-09，核心包（fastapi 0.141.1 / SQLAlchemy 2.1.0）比轻量锁（0.166.0 / 2.1.10）旧。因为 CLIP 走 git 依赖、需要访问 GitHub，当前网络下无法重新解析，暂列为待办。
+> ~~已知偏差：全量 `requirements.lock` 的核心包比轻量锁旧。~~ **2026-12-09 已消除**：全量锁以轻量锁为 `--constraint` 重新生成，后端 32 个包对齐到 0.166 系，ML 那一片（torch / torchvision / ultralytics / numpy）零变化。重生成方法与「本机 HTTPS 到 GitHub 不通、需临时重写到 SSH」的坑记在 §6.4。
 
 ---
 
@@ -200,6 +204,8 @@ web/src/
 - 全仓 bundle 备份两份（`E:\CodexWork\backups\`、`D:\CodexWorkBackups\`），含还原说明（推送前的兜底，现已可从远端恢复）。
 - `.gitattributes` 固定 `*.bat` / `*.cmd` 为 CRLF（否则 `start` 与括号块会解析失败）。
 - 轻量依赖已锁定：`requirements-backend.lock`（pip-compile 生成，53 包，`# via` 溯源）。源文件仍是 `requirements-backend.txt`，改依赖后须重新生成锁，命令在文件头部。
+- 全量依赖同源对齐：`requirements.lock` 以 `requirements-backend.lock` 为约束重生成（2026-12-09，P0-4），CI 与 Docker 全量镜像都装它。
+- **GitHub Actions 首轮未跑**：仓库是 fork 来的，workflow 默认禁用；`ci.yml` 已加 `workflow_dispatch`，启用与触发三步见 §7.1 的 T11。**这不影响上面「门禁 7/7」的结论**——那些是本地 `gate.bat` 的实测值。
 - 文档路径不再写死本机绝对路径，统一"从仓库根目录执行 / `Set-Location web`"。
 
 ---
@@ -324,18 +330,57 @@ findstr "^pillow==" requirements.lock      # 必须还是 13.0.0
 
 ## 7. 待完成工作
 
-> **当前排期说明（2026-12-09）**：P0 与 P1 全部完成，远端 `main` 已推送、可用 SSH 克隆。**待办队列已清空**，下一步是部署与业务迭代（支付、推荐、模型识别恢复），不再有「拦住别人的活」。
+> **当前排期说明（2026-12-09 22:15 重排）**：P0 与 P1 已全部完成，远端 `main` 已推送、可用 SSH 克隆，本地门禁 7/7 全绿。**「拦着别人的活」已经没有了**，剩下的都是「验证」和「增强」——但验证项里有三个是交付说明里必须讲清楚的，所以按风险重排如下。
 
-### P0 · 交接前必须处理
+### 7.1 当前待办（按风险排序）
+
+> 编号说明：`T1–T11` 是**现在要做的事**；下方的 `P0-x` / `P1-x` 是**已完成项**的归档编号，两者不是一套，别混。
+
+**P0 · 影响交付可信度——先弄清「哪个才是真的」**
+
+| # | 事项 | 具体位置 | 现状（2026-12-09 实测） | 做完的标准 |
+|---|---|---|---|---|
+| **T1** | 两个后端 Dockerfile 打架，而「一键起」走的是**非锁定**路径 | `docker-compose.yml` 的 backend 写 `build: .`，默认取 `Dockerfile`（装 `requirements.txt` + 启动跑 `seed.py`）；`compose.backend.yml` 取 `Dockerfile.backend`（装 `requirements-backend.lock` + 启动跑 `alembic upgrade head`） | 两套编排会起出两个不同的后端；`Dockerfile` 里 `pip install torch torchvision` **不带版本号**，构建结果取决于当天 PyPI 有什么。P0-2 当时只把锁推进了 `Dockerfile.backend`，真正被 `docker compose up` 调用的那个没改 | 后端只保留一个镜像定义；`docker compose config` 与 `compose.backend.yml` 装同一把锁、启动命令一致；`deploy.md` / `CONTRIBUTING.md` 指向同一个文件，另一个删掉或明确标注用途 |
+| **T2** | `docs/deploy.md` 三处口径已过期 | 文件头「最后核对 2026-09-24（v16）……测试基线：411 用例（409 通过 / 2 跳过，**CI 门禁**）」；§1 让人装 `pip install -r requirements.txt` | 用例数实际 **523 passed**；**CI 从未跑过**，不能写「CI 门禁」；`requirements.txt` 是范围约束的源文件，和 P0-2/P0-4 的装锁决策相反 | 头部核对日期改 2026-12-09、基线写 523 passed；装依赖改成装锁；全文不再出现「CI 门禁」；§5 的 compose 说明与 T1 的结论一致 |
+| **T3** | 镜像从没构建过（全项目唯一零门禁覆盖的环节） | `Dockerfile` / `Dockerfile.backend` / `docker-compose.yml` / `compose.backend.yml` 齐备但没跑过；`docker version` 报 `failed to connect to the docker API at npipe://...dockerDesktopLinuxEngine` | 本地一直是 `vite dev` + `uvicorn` 直连，容器路径的坑一个都没暴露：uid=1000 对挂载卷的写权限、alembic 在容器内的相对路径、`COPY . .` 会不会带上 `.venv`、`.` 与 `web/` 两个构建上下文 | 启动 Docker Desktop 后 `docker compose build` 成功、`up -d` 后后端 `/health` 与前端首页都能访问；把镜像体积、首次构建耗时、遇到的坑写进 `deploy.md` §5 |
+
+**P1 · 影响用户所见与后续协作**
+
+| # | 事项 | 具体位置 | 现状 | 做完的标准 |
+|---|---|---|---|---|
+| **T4** | 真实 MySQL 路径未验证 | `tests/db_tests/`；本机 3306 端口无监听 | 523 条 pytest 里这一组是 **skip**，实际跑的是 SQLite。CI 里那个 `mysql:8.0` service 原本就是补这条路径的，而 CI 还没跑过 | 起 MySQL（容器即可）后该组不再 skip 且全绿；与 T3 一次 compose 就能同时拿到 |
+| **T5** | e2e 只守了交易主线 | `e2e/specs/` 下只有 `trade-flow.spec.ts`，3 条用例（市场只读 / 期限入口只读 / 主线串行） | 登录、发布、匹配、消息、管理端**零守卫**。`CONTRIBUTING.md` 自己写着「动这些页面前建议先补冒烟用例，否则改坏了不会有人告诉你」 | 至少补 2–3 条冒烟：登录（含路由守卫那条坑）、发布拾物、消息收发；同步 `docs/frontend-demo.md` 与 `web/readme_frontend.md` 里的用例数 |
+| **T6** | 模型识别 100% 降级 | `weights/` 目录不存在；`torch` / `ultralytics` / `clip` / `onnxruntime` 四个 `importlib.util.find_spec` 全 `False` | 降级不报错、不中断业务闭环，但**论文卖点（YOLO 检测 + CLIP 匹配）在演示时是不存在的**。恢复要装 CPU 版 torch（约 200MB）+ 下 CLIP/YOLO-World 权重 + 核对分类映射与提示词 | 识别接口返回真实分类而非降级标记；`weights/` 与下载脚本在文档里对得上；网络不稳时这条只能等 |
+
+**P2 · 体验补齐（PRD 挂着，不阻塞交付）**
+
+| # | 事项 | 位置 | 来源 |
+|---|---|---|---|
+| **T7** | 会话最后一条消息预览 | `MessagesView.vue`、`IMSessionListItem`（需后端回 `last_message_preview`） | `docs/prd/v5_incremental_prd.md` P2-C1 |
+| **T8** | 「我的消息」未读角标 | `AppLayout.vue`、`router/index.ts`（`NAV_ITEMS` 项加 `badge`） | 同上 P2-C2 |
+| **T9** | 招领成功反馈提示 | `MessagesView.vue`：点完提示「已归档至我的匹配-已完成」 | 同上 P2-C3 |
+| **T10** | 临近失效提醒 | `ItemCard.vue`、`MyPublishView.vue`：`N<=7` 时红字改警示样式 | `docs/prd/v7_incremental_prd.md` P2-C1 |
+
+T7–T10 **不违反** §7.4 的「不要顺手做」——那里禁的是交易聊天 / 在线支付 / 推荐 / 检索重构 / Uni-app，这四条属于 PRD 里排期靠后的体验项。
+
+**P3 · 等外部条件**
+
+| # | 事项 | 怎么解 |
+|---|---|---|
+| **T11** | GitHub Actions 首轮 | Actions 页点「I understand my workflows, go ahead and enable them」→ 左侧选 **CI** → **Run workflow**。**启用不会补跑历史提交**，必须手动触发或推新提交。它真正补的是 T3/T4 的「Linux 环境」与「Linux 装锁」两块验证，不是独立价值 |
+
+**推荐顺序**：`T1 + T2`（纯文件改动，不需要 Docker、不需要网络，可立刻做）→ `T3 + T4`（一次 compose 拿到两个结论）→ `T5` → `T6`（等网络）→ `T7–T10` 挑着做 → `T11` 随时插。
+
+### 7.2 已完成 · P0（归档，保留处理方式备查）
 
 | # | 事项 | 具体位置 | 为什么 |
 |---|---|---|---|
 | ~~P0-1~~ | ~~推送 GitHub 并让队友克隆~~ → **已完成（2026-12-09）** | 远端 `git@github.com:jsnjf/campus-lost-found-trade.git`，`main` 已推送（持续追加提交，用 `git log` 看最新）；基线标签 `baseline-2026-12-09` 指向远端初始提交 `40c82b4` | 实际做法：远端原本只有 1 个初始提交，内容与本地根快照一致（只多两个误入库的 SQLite 残留），因此用 `git rebase --onto origin/main 443e547` 把本地 18 个提交整体重接上去，零冲突，再把残留 `git rm --cached` 掉。已用全新克隆验证：450 个文件、无 `.db-wal`。队友用 `git clone git@github.com:jsnjf/campus-lost-found-trade.git` 即可（私有仓库需先在 Settings → Collaborators 邀请） |
-| ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
+| ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留已在 P0-4 收口（全量锁重生成对齐） |
 | ~~P0-4~~ | ~~统一两把锁的核心版本~~ → **已完成（2026-12-09）** | `requirements.lock` 以 `requirements-backend.lock` 为约束重新生成；CI 装 `requirements-dev.txt`、撤掉 nltk 豁免 | 后端 32 个包对齐到 0.166 系，ML 那一片（torch/torchvision/ultralytics/numpy）零变化；`filelock 4.0.3→4.4.1`、`setuptools 84.0.0→84.2.1` 修掉新披露漏洞；pip-audit 零豁免 0 漏洞；门禁 7/7。**重生成方法见 §6.4**（本机 HTTPS 到 GitHub 不通，需 SSH 重写，坑记在那里） |
 | ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 523 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
 
-### P1 · 用户能看见的功能缺口
+### 7.3 已完成 · P1（归档）
 
 | # | 事项 | 具体位置 | 说明 |
 |---|---|---|---|
@@ -343,20 +388,20 @@ findstr "^pillow==" requirements.lock      # 必须还是 13.0.0
 | ~~P1-2~~ | ~~修自动草稿带着内部命名上架~~ → **已完成（2026-12-09）** | `circulation_service.py` 新增 `draft_title()`：标题不再写死「待审核：{分类}」，改为取拾物描述首句（去 `【…】` 标注，4–24 字），否则退回分类名 | 旧的固定前缀在管理员不改标题时会原样出现在市场。描述里「图片为演示占位图」的问题随 P1-3 换图入口一并解决（管理员现在能换图）。回归守卫：`tests/test_circulation.py` 6 组参数化用例 + 市场侧断言不含「待审核」 |
 | ~~P1-3~~ | ~~草稿图片替换入口~~ → **已完成（2026-12-09）** | 后端接口 `POST /admin/products/{id}/images` 早已存在，前端补入口：`TradeAdminView.vue` 草稿弹窗内 `el-upload` + 「上传并替换」 | 后端是**整组替换**而非追加，所以一次提交选中的 1–9 张。`tradeApi.uploadDraftImages` 走 FormData。回归守卫：`tests/test_circulation.py` 覆盖替换/超 9 张/非管理员/已上架四条，e2e 主线真实上传一张图并断言 toast |
 | ~~P1-4~~ | ~~公示期限调整入口~~ → **已完成（2026-12-09）** | `TradeAdminView.vue` 新增「到期待转售拾物」标签页（数据来自 `GET /admin/circulation/candidates`）+「延长认领期限」弹窗（`POST /admin/found-items/{id}/claim-deadline`） | 候选列表本身只含**已过期**的拾物，天然就是"待转售 / 待延期"队列。弹窗预填「当前截止 + 15 天」，只允许未来时间；后端仍强制"只能延长"。已进入交易处置的拾物按钮直接禁用（`canExtend()` 只看 `stage` 是否 claiming/draft），避免点出必失败的操作。原因码补了中文映射（`reasonLabels`），不再显示 `already_converted` 这类内部串 |
-| P1-5 | ~~交易订单页接「联系对方」~~ → **已完成（2026-12-09，采用方案 A）** | `app/schemas/trade.py`（OrderOut 补 `source_found_id`）、`app/routers/trade.py`（订单列表/详情 join products）、`web/src/views/TradeOrdersView.vue`（「联系拾得者」按钮 + `ContactDialog`） | 走方案 A：复用 `found_id` 拾物会话，UI 文案明确写「联系拾得者」而不是语焉不详的「联系对方」。**已知限制**：若管理员把交付负责人指定成非拾得者，买家聊的仍是拾得者；真出现这种运营需求时再走方案 B（给 `im_session` 加 `product_id` 维度 + 迁移，对端取 `order.seller_id`）。只对买家显示按钮：拾物会话的发起方固定记为失主侧，交付负责人自己发起会变成自聊 |
+| ~~P1-5~~ | ~~交易订单页接「联系对方」~~ → **已完成（2026-12-09，采用方案 A）** | `app/schemas/trade.py`（OrderOut 补 `source_found_id`）、`app/routers/trade.py`（订单列表/详情 join products）、`web/src/views/TradeOrdersView.vue`（「联系拾得者」按钮 + `ContactDialog`） | 走方案 A：复用 `found_id` 拾物会话，UI 文案明确写「联系拾得者」而不是语焉不详的「联系对方」。**已知限制**：若管理员把交付负责人指定成非拾得者，买家聊的仍是拾得者；真出现这种运营需求时再走方案 B（给 `im_session` 加 `product_id` 维度 + 迁移，对端取 `order.seller_id`）。只对买家显示按钮：拾物会话的发起方固定记为失主侧，交付负责人自己发起会变成自聊 |
 
-### P2 · 明确不在本版范围（不要顺手做）
+### 7.4 明确不做（不要顺手做）
 
 - 交易专属聊天（现有站内信是通用消息，交易聊天需单独设计）
 - 在线支付
 - 商品推荐
 - RepVGG + Triplet 检索重构、双通道 Transformer、Uni-app 跨平台 —— 已在 `docs/roadmap_pending.md` 记录为"用户决定不做"
 
-### 环境类遗留（非代码）
+### 7.5 环境类遗留（非代码）
 
-- 真实 YOLO / YOLO-World / CLIP 权重未部署（未装 torch / ultralytics），识别走降级逻辑，不影响人工处理与交易闭环。
-- Docker 引擎未运行，部署文件齐备但未构建镜像、未云端发布。
-- **GitHub Actions 首轮尚未跑过**（2026-12-09）：仓库是 fork 来的，GitHub 默认禁用 fork 上的 workflow；且当时网络不稳，暂缓。`ci.yml` 已加 `workflow_dispatch`，启用方式：Actions 页面点「I understand my workflows, go ahead and enable them」→ 左侧选 **CI** → **Run workflow**。启用不会补跑历史提交，必须点一次手动触发或推新提交。**不阻塞交付**：CI 的每一步（ruff / pip-audit / 评测门禁 / pytest / vue-tsc / vitest）本地 `gate.bat` 都跑过且 7/7 全绿，见 §6.0；README 也只写了「CI 结果以 Actions 页面为准」，没有声称云端已绿。
+- 真实 YOLO / YOLO-World / CLIP 权重未部署（未装 torch / ultralytics），识别走降级逻辑，不影响人工处理与交易闭环。恢复步骤见 T6。
+- Docker 引擎未运行，部署文件齐备但未构建镜像、未云端发布。见 T1 / T3。
+- GitHub Actions 首轮未跑（fork 仓库默认禁用 workflow，且当时网络不稳）。**不阻塞交付**：CI 的每一步（ruff / pip-audit / 评测门禁 / pytest / vue-tsc / vitest）本地 `gate.bat` 都跑过且 7/7 全绿，见 §6.0；README 也只写「以 Actions 页面为准」。触发方式见 T11。
 
 ---
 
@@ -424,3 +469,6 @@ findstr "^pillow==" requirements.lock      # 必须还是 13.0.0
 | 2026-12-09 | 推送到 GitHub（P0-1）：`rebase --onto origin/main 443e547` 重接 18 个提交 | 远端 `main` = `4590f30`；清理 `tests/_mvp_qa_3264.db-wal/-shm`；`baseline-2026-12-09` 改指 `40c82b4` 后推送 | `ssh -T` 认证通过；全新克隆验证 450 文件、无 `.db-wal`；`git status -sb` 与远端一致 |
 | 2026-12-09 | 手册补「队友怎么拿代码」一节（原 §3 直接从本地装依赖讲起，缺克隆步骤） | `docs/team-handoff.md`：新增 §3.0；§1 现状与 §5.4 仓库状态同步更新 | 含一次性 SSH 准备、克隆/日常同步命令、四种拉取失败现象对照表、HTTPS 不通的环境提示 |
 | 2026-12-09 | 两把锁对齐（P0-4）：`requirements.lock` 以轻量锁为约束重生成 | `requirements.lock`、`.github/workflows/ci.yml`、`requirements-dev.txt`、`scripts/gate.ps1`、`ACCEPTANCE.md` | 32 个包全为后端、ML 零变化；`filelock→4.4.1`/`setuptools→84.2.1` 清零新披露漏洞；撤 nltk 豁免后零豁免 0 漏洞；门禁 7/7。新增 §6.4 记录重生成方法与 SSH 重写坑 |
+| 2026-12-09 | 清文档债：`CONTRIBUTING.md`「当前可接手内容」还列着已做完的活；`frontend-demo.md` / `readme_frontend.md` 写 `.local/e2e` + 「2 条用例」 | `CONTRIBUTING.md`、`docs/frontend-demo.md`、`web/readme_frontend.md`、`docs/implementation-progress.md`（仅加注记） | 用例数统一为 3、路径统一为 `e2e/`；`implementation-progress.md` 的历史记录保留原文只加一句注记指向后续扩展 |
+| 2026-12-09 | GitHub Actions 启用受阻（fork 默认禁用 workflow），补手动触发入口 | `.github/workflows/ci.yml`（加 `workflow_dispatch`）、`README.md`「验证与上传范围」、`docs/team-handoff.md` §5.4 / §7.5 | YAML 解析通过（两 job / 7+6 步）；`type-check`、`test` 脚本在 `web/package.json` 均存在；`pip_audit==` 的下划线写法经核实是该包 METADATA 的 `Name` 原样，`-`/`_` 等价，不构成 Linux 风险 |
+| 2026-12-09 | **§7 重排**：原「待办队列已清空」不准确（容器化/MySQL/模型三块从未验证），改为 T1–T11 分级清单 | `docs/team-handoff.md` §1、§2、§5.4、§7（新增 7.1，原 P0/P1 归入 7.2/7.3 归档） | 每条带「现状（实测）」与「做完的标准」；排序依据写在 §7.1 开头，历史编号 P0-x/P1-x 与 T-x 明确区分 |
