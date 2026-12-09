@@ -67,4 +67,41 @@ $env:PYTHONUTF8 = '1'
 
 已通过 Vue TypeScript 类型检查、Vite 生产构建和现有 8 项前端测试。通过 5175 代理实际验证了登录、图片、搜索、无价格草稿保存、权限隔离、下单取消、流转记录和异议查询。
 
-浏览器自动化宿主不可用，原生浏览器控制也未成功，本轮未完成实际点击和视觉验收。当前样例可直接打开体验；真实模型权重和云服务器部署仍属于后续工作。
+浏览器自动化验收已在本地完成（Playwright 驱动系统已安装的 Edge，headless），脚本与截图位于 `.local/e2e`（该目录不入库）。真实模型权重和云服务器部署仍属于后续工作。
+
+## 本地浏览器验收
+
+验收用例会真实写库（预约/审核/异议），务必跑在**独立栈**上，避免与日常开发实例互相干扰：
+
+| 用途 | 前端 | 后端 | 数据库 |
+|---|---|---|---|
+| 日常开发 | 5175 | 8000 | `dev.db` |
+| 自动化验收 | 5176 | 8001 | `dev.e2e.db` |
+
+```powershell
+# 1) 准备独立演示库（alembic 迁移 + 两份 seed）
+bash .local/e2e/prepare-e2e-db.sh
+
+# 2) 独立后端：关闭后台扫描与接口限流
+#    到期扫描 worker 会在启动 1 秒后自动把拾物转成「待审核」草稿，让列表凭空变化；
+#    用例要登录 7 次，而登录限流是 5 次/分钟，不关必然 429。
+$env:DATABASE_URL = 'sqlite:///./dev.e2e.db'
+$env:CIRCULATION_WORKER_ENABLED = 'false'
+$env:MAINTENANCE_ENABLED = 'false'
+$env:RECOGNITION_WORKER_ENABLED = 'false'
+$env:RATE_LIMIT_ENABLED = 'false'
+.venv\Scripts\python.exe scripts/run_backend.py --host 127.0.0.1 --port 8001
+
+# 3) 独立前端（在 web 目录执行）
+$env:VITE_PORT = '5176'
+$env:VITE_PROXY_TARGET = 'http://127.0.0.1:8001'
+npm.cmd run dev
+
+# 4) 跑验收（在 .local/e2e 目录执行）
+$env:E2E_BASE_URL = 'http://127.0.0.1:5176'
+npx --no-install playwright test --workers=1 --reporter=list
+```
+
+用例共两条：`01 买家：市场列表与详情（只读）` 与 `02 主线：预约 → 取消 → 审核上架 → 流转 → 异议`。商品名不写死，运行时从在售列表/待审草稿动态选取；管理员段先点「扫描到期拾物」生成待审草稿，故不依赖 seed 预置的草稿状态。当前结果 **2 passed（约 50s）**，13 张截图落在 `.local/e2e/shots/`。
+
+`npx playwright test` 会联网检查版本（实测可卡数分钟），加 `--no-install` 直接用本地已装版本，启动降到数秒。
