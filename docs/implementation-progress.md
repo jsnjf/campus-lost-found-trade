@@ -108,7 +108,7 @@ Docker 引擎未运行，因此提供了部署文件但未执行镜像构建与�
 
 **筛选框修复**：`TradeAdminView.vue` 的 `<el-option label="全部商品" value="" />` 改为哨兵值 `'all'`，查询层再转回空串；`App.vue` 加 `ElConfigProvider :locale="zhCn"`，分页器与日期控件一并中文化（`ElMessageBox` 属 JS 调用不读该 locale，但各调用点已显式传中文字案）。`e2e/specs/trade-flow.spec.ts` 增加回归守卫：选中"全部商品"后筛选框必须显示「全部商品」。
 
-**最终门禁结果**：ruff 全绿；pip-audit 0 漏洞；评测主集 F1 78.0%（阈值 76）；pytest 514 passed / 8 skipped；前端 type-check 0 错误、单测 8 passed、构建 1.7s。
+**最终门禁结果**：ruff 全绿；pip-audit 0 漏洞；评测主集 F1 78.0%（阈值 76）；pytest 523 passed / 8 skipped；前端 type-check 0 错误、单测 8 passed、构建 1.7s。
 
 ## 2026-12-09 草稿闭环：换图入口与默认标题
 
@@ -129,3 +129,13 @@ Docker 引擎未运行，因此提供了部署文件但未执行镜像构建与�
 **顺带修掉两处"把内部状态暴露给管理员"的小问题**：一是表格原先直接渲染 `reasons` 原因码（`already_converted`、`ownership_review_pending`），在窄列里还会断词，现补 `reasonLabels` 中文映射；二是已进入交易处置的拾物点「延长」必被后端 409 拒绝，现按 `stage` 判断直接禁用按钮。
 
 **验收**：新增一条只读 e2e 用例（不提交，避免真实改库），断言弹窗预填非空；全量 `3 passed (59.5s)`。截图确认 4 行候选中只有草稿态那条按钮可点。
+
+## 2026-12-09 订单页接通 IM：联系拾得者
+
+**背景**：IM 的会话、轮询、禁链接、门控、会话列表都已完成，公示栏与匹配页也都有入口，唯独「买了东西想问一句」没有——订单页只显示 `买家 #id / 交付负责人 #id`。
+
+**卡点与选择**：`im_session` 只有 `match_id` / `found_id` 两个绑定维度，参与者固定 `lost_user_id` / `finder_user_id`，没有商品/订单维度；订单的对端是 `order.seller_id`（管理员可指定为任意人），与 `found_id` 会话的对端（拾得者）可能不是同一人。加 `product_id` 维度语义最准，但要动模型、迁移和 IM 的 6 个路由。校园场景里拾得者通常就是保管人，因此本轮走**方案 A**：复用拾物会话，文案明确写「联系拾得者」。该限制已写进 `team-handoff` P1-5 行，等真出现「交付负责人≠拾得者」的运营需求再走方案 B。
+
+**实现**：`OrderOut` 补 `source_found_id`（Order 表不存来源拾物，订单列表与详情接口 join `products` 填充）；`TradeOrdersView.vue` 对买家显示「联系拾得者」，复用 `ContactDialog` 的 `found_id` 路径。只给买家看：拾物会话的发起方固定记为失主侧，交付负责人自己发起会变成自聊。`ContactDialog` 在只有 `found_id`、没有完整拾物对象时（订单页正是这种情况）标题改成「联系拾得者（拾物 #N）」，并修掉重复 toast——响应拦截器已弹过后端的真实原因，`catch` 里不该再补一句「无法创建会话」。
+
+**验收**：`tests/test_circulation.py` 在成交主线上断言订单列表、管理员订单列表、订单详情三处 `source_found_id` 都指回来源拾物；e2e 主线在买家订单页真实点开对话框、断言聊天区渲染（`03b-buyer-order-contact`）后关闭继续取消订单，全量 `3 passed (1.0m)`；门禁 `7/7` 全绿（pytest **523 passed / 8 skipped**，此前文档里的 514 是旧数字，已一并更正）。

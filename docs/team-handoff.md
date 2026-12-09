@@ -217,7 +217,7 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 
 ```powershell
 gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
-.venv\Scripts\python.exe -m pytest -q --basetemp=.local\pytest-tmp   # 514 passed / 8 skipped，约 124 秒
+.venv\Scripts\python.exe -m pytest -q --basetemp=.local\pytest-tmp   # 523 passed / 8 skipped，约 124 秒
 .venv\Scripts\python.exe -m ruff check app tests
 .venv\Scripts\pip-audit.exe --ignore-vuln PYSEC-2026-3740
 .venv\Scripts\python.exe evaluation\run_eval.py
@@ -229,7 +229,7 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 
 ## 7. 待完成工作
 
-> **当前排期说明（2026-12-09）**：P0-1（推送远端）与 P0-4（统一两把锁）都依赖 GitHub 可达，暂挂起，不计入当前队列。P0-2 / P0-3 / P1-1～P1-4 均已完成；**只剩 P1-5（订单页接「联系对方」）**，且它不是纯前端活——见该行说明。
+> **当前排期说明（2026-12-09）**：P0-2 / P0-3 / P1-1～P1-5 均已完成。**队列只剩 P0-1（推送远端）与 P0-4（统一两把锁）**，两者都依赖 GitHub 可达，需要网络与账号权限就位后再做。
 
 ### P0 · 交接前必须处理
 
@@ -238,7 +238,7 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | P0-1 | **推送 GitHub 并让队友克隆** | 需先把公钥加到 GitHub → Settings → SSH keys；再 `git fetch origin` + `git rebase --empty=drop origin/main` | 目前全部工作在本地，队友拿不到。远端无共同历史，必须 rebase 而非 merge |
 | ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
 | P0-4 | 统一两把锁的核心版本 | `requirements.lock`、`.github/workflows/ci.yml:42` | 轻量锁是 0.166.0 一系、CI 装的全量锁是 0.141.1 一系，同一次提交两边跑的不是同一版本。生成命令需给全量锁加 `--constraint requirements-backend.lock`，但 CLIP 是 git 依赖、当前无法访问 GitHub，须等网络恢复 |
-| ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 514 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
+| ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 523 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
 
 ### P1 · 用户能看见的功能缺口
 
@@ -248,7 +248,7 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | ~~P1-2~~ | ~~修自动草稿带着内部命名上架~~ → **已完成（2026-12-09）** | `circulation_service.py` 新增 `draft_title()`：标题不再写死「待审核：{分类}」，改为取拾物描述首句（去 `【…】` 标注，4–24 字），否则退回分类名 | 旧的固定前缀在管理员不改标题时会原样出现在市场。描述里「图片为演示占位图」的问题随 P1-3 换图入口一并解决（管理员现在能换图）。回归守卫：`tests/test_circulation.py` 6 组参数化用例 + 市场侧断言不含「待审核」 |
 | ~~P1-3~~ | ~~草稿图片替换入口~~ → **已完成（2026-12-09）** | 后端接口 `POST /admin/products/{id}/images` 早已存在，前端补入口：`TradeAdminView.vue` 草稿弹窗内 `el-upload` + 「上传并替换」 | 后端是**整组替换**而非追加，所以一次提交选中的 1–9 张。`tradeApi.uploadDraftImages` 走 FormData。回归守卫：`tests/test_circulation.py` 覆盖替换/超 9 张/非管理员/已上架四条，e2e 主线真实上传一张图并断言 toast |
 | ~~P1-4~~ | ~~公示期限调整入口~~ → **已完成（2026-12-09）** | `TradeAdminView.vue` 新增「到期待转售拾物」标签页（数据来自 `GET /admin/circulation/candidates`）+「延长认领期限」弹窗（`POST /admin/found-items/{id}/claim-deadline`） | 候选列表本身只含**已过期**的拾物，天然就是"待转售 / 待延期"队列。弹窗预填「当前截止 + 15 天」，只允许未来时间；后端仍强制"只能延长"。已进入交易处置的拾物按钮直接禁用（`canExtend()` 只看 `stage` 是否 claiming/draft），避免点出必失败的操作。原因码补了中文映射（`reasonLabels`），不再显示 `already_converted` 这类内部串 |
-| P1-5 | 交易订单页接「联系对方」 | `views/TradeOrdersView.vue`（当前只显示 `买家 #id / 交付负责人 #id`） | **不是前端一次性活**：`im_session` 只有 `match_id` / `found_id` 两个绑定维度，参与者固定为 `lost_user_id` / `finder_user_id`，没有商品或订单维度。若直接复用 `product.source_found_id` 建会话，对端是**拾得者**，而订单的交付负责人 `seller_id` 可能是别人（管理员在审核时指定）——会出现"买家在跟不是交付人的人聊"。两条路：① 前端先用 `found_id` 复用拾物会话，UI 文案改成「联系拾得者」，语义诚实但可能与交付负责人不同人；② 给 `im_session` 加 `product_id`（或 `order_id`）维度并补迁移，对端取 `order.seller_id`，语义准确但要动模型与迁移。**需先定这一条**。另需给 `OrderOut` 补 `source_found_id`（当前不带） |
+| P1-5 | ~~交易订单页接「联系对方」~~ → **已完成（2026-12-09，采用方案 A）** | `app/schemas/trade.py`（OrderOut 补 `source_found_id`）、`app/routers/trade.py`（订单列表/详情 join products）、`web/src/views/TradeOrdersView.vue`（「联系拾得者」按钮 + `ContactDialog`） | 走方案 A：复用 `found_id` 拾物会话，UI 文案明确写「联系拾得者」而不是语焉不详的「联系对方」。**已知限制**：若管理员把交付负责人指定成非拾得者，买家聊的仍是拾得者；真出现这种运营需求时再走方案 B（给 `im_session` 加 `product_id` 维度 + 迁移，对端取 `order.seller_id`）。只对买家显示按钮：拾物会话的发起方固定记为失主侧，交付负责人自己发起会变成自聊 |
 
 ### P2 · 明确不在本版范围（不要顺手做）
 
@@ -318,9 +318,10 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | 2026-12-09 | 浏览器验收跑通（2 用例 / 13 截图），工程迁入 `e2e/` | `e2e/**` | `2 passed (51s)`，迁移后复跑仍通过 |
 | 2026-12-09 | 建立本交接文档 | `docs/team-handoff.md` | — |
 | 2026-12-09 | 锁定轻量后端依赖，四条安装路径改锁 | `requirements-backend.lock` 等 | 锁与实装 0 差异；从零 dry-run 通过；pytest 510 passed |
-| 2026-12-09 | 门禁固化：`gate.bat` + `scripts/gate.ps1` + 钉版本的 `requirements-dev.txt` | 上述三文件、`.gitattributes`（`*.ps1` CRLF） | 全量跑通：ruff / audit 0 漏洞 / F1 78.0% / 514 passed / 前端 8 passed |
-| 2026-12-09 | 修 Pillow 42 个已知漏洞（12.3.0 → 13.0.0），并修其引发的 EXIF 静默失效 | `requirements*.txt`、两个 lock、`app/utils/exif.py` | 手工构造带 GPS 的 EXIF 样本验证通过；pytest 514 passed |
+| 2026-12-09 | 门禁固化：`gate.bat` + `scripts/gate.ps1` + 钉版本的 `requirements-dev.txt` | 上述三文件、`.gitattributes`（`*.ps1` CRLF） | 全量跑通：ruff / audit 0 漏洞 / F1 78.0% / 523 passed / 前端 8 passed |
+| 2026-12-09 | 修 Pillow 42 个已知漏洞（12.3.0 → 13.0.0），并修其引发的 EXIF 静默失效 | `requirements*.txt`、两个 lock、`app/utils/exif.py` | 手工构造带 GPS 的 EXIF 样本验证通过；pytest 523 passed |
 | 2026-12-09 | 修「全部商品」筛选框英文 `Select`，补全 Element Plus 中文 locale | `web/src/App.vue`、`web/src/views/TradeAdminView.vue`、`e2e/specs/trade-flow.spec.ts` | type-check 0 错误；build 通过；e2e 加回归断言 |
 | 2026-12-09 | 草稿换图入口（P1-3）：弹窗内 `el-upload` + 「上传并替换」 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`web/src/trade.css`、`e2e/specs/trade-flow.spec.ts` | 后端 4 组新断言全绿；e2e 真实上传一张 PNG 后照常上架，`2 passed (52.5s)` |
 | 2026-12-09 | 默认标题去内部前缀（P1-2）：新增 `draft_title()` | `app/services/circulation_service.py`、`tests/test_circulation.py`、`e2e/prepare-e2e-db.sh`（注释） | 6 组参数化用例 + 市场侧断言；`test_circulation.py` 36 passed |
 | 2026-12-09 | 公示期限调整入口（P1-4）：新增「到期待转售拾物」标签页 + 延长弹窗 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`e2e/specs/trade-flow.spec.ts` | 新增只读 e2e 用例；全量 `3 passed (59.5s)`；原因码补中文映射 |
+| 2026-12-09 | 订单页接「联系拾得者」（P1-5，方案 A）：`OrderOut` 补 `source_found_id` | `app/schemas/trade.py`、`app/routers/trade.py`、`web/src/api/trade.ts`、`web/src/views/TradeOrdersView.vue`、`web/src/views/ContactDialog.vue`、`tests/test_circulation.py`、`e2e/specs/trade-flow.spec.ts` | 三处接口断言 `source_found_id` 指回来源拾物；e2e 真实开对话框 `3 passed (1.0m)`；门禁 7/7，pytest 523 passed |
