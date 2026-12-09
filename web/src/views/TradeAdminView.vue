@@ -2,7 +2,7 @@
   <div class="lf-container trade-page">
     <header class="trade-heading"><div><h1>到期拾物转售管理</h1><p>先核实来源和处置依据，再让物品进入交易。</p></div><el-button type="primary" :loading="scanning" @click="scan">扫描到期拾物</el-button></header>
     <div class="trade-flow"><span>拾物公示</span><span>到期生成草稿</span><span>管理员审核</span><span>上架与交付</span></div>
-    <el-tabs v-model="tab" @tab-change="page = 1; load()"><el-tab-pane label="商品与草稿" name="products" /><el-tab-pane label="归属异议" name="reviews" /></el-tabs>
+    <el-tabs v-model="tab" @tab-change="page = 1; load()"><el-tab-pane label="商品与草稿" name="products" /><el-tab-pane label="到期待转售拾物" name="candidates" /><el-tab-pane label="归属异议" name="reviews" /></el-tabs>
     <div class="trade-toolbar">
       <el-select v-if="tab === 'products'" v-model="status" aria-label="筛选商品状态" style="width: 170px" @change="page = 1; load()"><el-option label="全部商品" value="all" /><el-option v-for="value in statuses" :key="value" :label="productLabels[value]" :value="value" /></el-select>
       <span class="lf-muted">共 {{ total }} 条记录</span><el-button :loading="loading" @click="load">刷新</el-button>
@@ -14,6 +14,12 @@
         <el-table-column label="状态" width="120"><template #default="{ row }"><el-tag :type="row.status === 'draft' ? 'warning' : row.status === 'on_sale' ? 'success' : 'info'">{{ productLabels[row.status] }}</el-tag></template></el-table-column>
         <el-table-column label="价格" width="100"><template #default="{ row }">{{ row.price ? '¥ ' + row.price : '待填写' }}</template></el-table-column>
         <el-table-column label="操作" width="120" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="edit(row.id)">{{ row.status === 'draft' ? '编辑与审核' : '查看管理' }}</el-button></template></el-table-column>
+      </el-table>
+      <el-table v-else-if="tab === 'candidates'" :data="candidates" class="trade-table" empty-text="没有已到期待处理的拾物">
+        <el-table-column label="拾物" min-width="240"><template #default="{ row }"><div><strong>拾物 #{{ row.item.id }} · {{ row.item.category_name }}</strong><p class="lf-muted">{{ row.item.description }}</p></div></template></el-table-column>
+        <el-table-column label="认领截止" width="170"><template #default="{ row }">{{ tradeDate(row.circulation.claim_deadline_at) }}</template></el-table-column>
+        <el-table-column label="转售条件" width="220"><template #default="{ row }"><el-tag :type="row.circulation.eligible ? 'success' : 'info'">{{ row.circulation.eligible ? '可生成草稿' : '暂不可转售' }}</el-tag><p v-if="!row.circulation.eligible" class="lf-muted">原因：{{ row.circulation.reasons.map(reasonText).join('、') }}</p></template></el-table-column>
+        <el-table-column label="操作" width="140" fixed="right"><template #default="{ row }"><el-button link type="primary" :disabled="busy || !canExtend(row)" @click="openDeadline(row)">延长认领期限</el-button></template></el-table-column>
       </el-table>
       <template v-else>
         <article v-for="review in reviews" :key="review.id" class="trade-row lf-card"><div><div class="trade-meta"><span>异议 #{{ review.id }} / 商品 #{{ review.product_id }}</span><el-tag>{{ reviewLabels[review.status] }}</el-tag></div><p class="trade-description">{{ review.evidence }}</p><p class="lf-muted">申请人 #{{ review.applicant_id }} · {{ review.resolution || '等待核验' }}</p></div>
@@ -53,13 +59,24 @@
         <el-button v-else @click="editing = false">关闭</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="deadlineVisible" title="延长认领期限" width="520px" :close-on-click-modal="false">
+      <template v-if="deadlineTarget">
+        <p class="lf-muted">拾物 #{{ deadlineTarget.item.id }} · {{ deadlineTarget.item.category_name }}，当前截止：{{ tradeDate(deadlineTarget.circulation.claim_deadline_at) }}</p>
+        <el-form label-position="top">
+          <el-form-item label="新的认领截止时间" required><el-date-picker v-model="deadlineAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="选择新的截止时间" style="width: 100%" /></el-form-item>
+          <el-form-item label="延长原因" required><el-input v-model="deadlineReason" type="textarea" :rows="2" maxlength="2000" placeholder="例如：已有人提供线索，需要继续核实后再决定是否转售" /></el-form-item>
+        </el-form>
+        <p class="lf-muted">只能往后延长，且新时间必须在未来；每次调整都会写入审计日志。</p>
+      </template>
+      <template #footer><el-button :disabled="savingDeadline" @click="deadlineVisible = false">取消</el-button><el-button type="primary" :loading="savingDeadline" @click="submitDeadline">确认延长</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRawFile, type UploadUserFile } from 'element-plus'
-import { tradeApi, productLabels, reviewLabels, tradeDate, type AdminProduct, type OwnershipReview } from '@/api/trade'
+import { tradeApi, productLabels, reasonText, reviewLabels, tradeDate, type AdminProduct, type FoundHistory, type OwnershipReview } from '@/api/trade'
 import { fullImageUrl } from '@/api/request'
 import { adminApi } from '@/api/admin'
 import type { AdminUserOut } from '@/types'
@@ -72,6 +89,7 @@ const status = ref('draft')
 const page = ref(1)
 const total = ref(0)
 const products = ref<AdminProduct[]>([])
+const candidates = ref<FoundHistory[]>([])
 const reviews = ref<OwnershipReview[]>([])
 const users = ref<AdminUserOut[]>([])
 const selected = ref<AdminProduct | null>(null)
@@ -84,6 +102,11 @@ const custody = ref(false)
 const publicContent = ref(false)
 const draftFiles = ref<UploadUserFile[]>([])
 const uploading = ref(false)
+const deadlineVisible = ref(false)
+const deadlineTarget = ref<FoundHistory | null>(null)
+const deadlineAt = ref('')
+const deadlineReason = ref('')
+const savingDeadline = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive({ title: '', description: '', price: '', seller_id: undefined as number | undefined, disposal_basis: '' })
 const rules: FormRules = {
@@ -96,6 +119,7 @@ async function load() {
   error.value = ''
   try {
     if (tab.value === 'products') { const result = await tradeApi.adminProducts(status.value === ALL_STATUS ? '' : status.value, page.value); products.value = result.items; total.value = result.total }
+    else if (tab.value === 'candidates') { const result = await tradeApi.candidates(page.value); candidates.value = result.items; total.value = result.total }
     else { const result = await tradeApi.reviews(true, page.value); reviews.value = result.items; total.value = result.total }
   } catch { error.value = '管理记录加载失败，请点击刷新重试。' }
   finally { loading.value = false }
@@ -136,6 +160,44 @@ async function save(approve: boolean) {
   finally { busy.value = false }
 }
 function onExceedImages() { ElMessage.warning('最多 9 张图片，请先移除多余的再选。') }
+// 后端 change_deadline 只接受「还没进入交易处置」（stage=claiming）或「仍是草稿」（stage=draft）的拾物，
+// 其余状态调用必被 409 拒绝，所以按钮直接禁用，避免点出一个一定失败的操作。
+const EXTENDABLE_STAGES = ['claiming', 'draft']
+function canExtend(record: FoundHistory) { return EXTENDABLE_STAGES.includes(record.circulation.stage) }
+function utcDate(value?: string | null): Date | null {
+  if (!value) return null
+  const parsed = new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + 'Z')
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+/** el-date-picker 的 value-format 是本地时间字符串，这里按本地时区拼出不带时区的日期输入值。 */
+function localInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`
+}
+function openDeadline(record: FoundHistory) {
+  deadlineTarget.value = record
+  const current = utcDate(record.circulation.claim_deadline_at) || new Date()
+  // 默认给 15 天，管理员可改；后端只接受"未来且晚于当前截止"的时间
+  deadlineAt.value = localInput(new Date(current.getTime() + 15 * 24 * 3600 * 1000))
+  deadlineReason.value = ''
+  deadlineVisible.value = true
+}
+async function submitDeadline() {
+  if (!deadlineTarget.value) return
+  if (!deadlineAt.value || !deadlineReason.value.trim()) { ElMessage.warning('请填写新的截止时间与延长原因。'); return }
+  const when = new Date(deadlineAt.value)
+  if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) { ElMessage.warning('新的截止时间必须在未来。'); return }
+  savingDeadline.value = true
+  try {
+    await tradeApi.extendClaimDeadline(deadlineTarget.value.item.id, {
+      claim_deadline_at: when.toISOString(), reason: deadlineReason.value.trim(),
+    })
+    deadlineVisible.value = false
+    ElMessage.success('认领期限已延长，拾物仍处于公示中')
+    await load()
+  } catch { await load() }
+  finally { savingDeadline.value = false }
+}
 // 后端是整组替换，所以这里把当前选择的全部图片一次性提交，成功后清空待选列表。
 async function replaceImages() {
   if (!selected.value || !draftFiles.value.length) return

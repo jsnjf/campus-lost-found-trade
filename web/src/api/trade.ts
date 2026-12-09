@@ -55,6 +55,21 @@ export const productLabels: Record<string, string> = {
 }
 export const orderLabels = { pending: '待线下交付', completed: '已完成', canceled: '已取消' }
 export const reviewLabels = { pending: '待核验', rejected: '已驳回', upheld: '归属成立', returned: '已归还' }
+/** 不可转售原因码 → 中文（来源：circulation_service.eligibility 的 reasons.append） */
+export const reasonLabels: Record<string, string> = {
+  deadline_not_set: '未设置公示期限',
+  not_due: '公示期未满',
+  deleted: '记录已删除',
+  resolved: '已归还或已处理',
+  not_in_custody: '物品不在保管中',
+  excluded_category: '该分类不参与转售',
+  claim_in_progress: '认领处理中',
+  already_converted: '已进入交易处置',
+  ownership_review_pending: '有未结的归属核验',
+}
+export function reasonText(code: string): string {
+  return reasonLabels[code] || code
+}
 export function tradeDate(value?: string | null): string {
   if (!value) return '未设置'
   const normalized = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + 'Z'
@@ -71,6 +86,10 @@ export const tradeApi = {
   reviews: (admin: boolean, page: number) => apiGet<Page<OwnershipReview>>(
     admin ? '/admin/ownership-reviews' : '/users/me/ownership-reviews', { page, page_size: 12 }),
   adminProducts: (status: string, page: number) => apiGet<Page<AdminProduct>>('/admin/products', { status: status || undefined, page, page_size: 12 }),
+  // 认领期限调整：后端只返回「已到期」的候选拾物，因此这个列表天然就是"待转售/待延期"队列
+  candidates: (page: number) => apiGet<Page<FoundHistory>>('/admin/circulation/candidates', { page, page_size: 12 }),
+  extendClaimDeadline: (foundId: number, data: { claim_deadline_at: string; reason: string }) =>
+    apiPost<FoundItemOut>(`/admin/found-items/${foundId}/claim-deadline`, data),
   adminProduct: (id: number) => apiGet<AdminProduct>(`/admin/products/${id}`),
   saveDraft: async (id: number, data: DraftInput): Promise<AdminProduct> =>
     await http.patch(`/admin/products/${id}/draft`, data) as unknown as AdminProduct,

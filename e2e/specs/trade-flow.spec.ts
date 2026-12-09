@@ -92,7 +92,39 @@ test('01 买家：市场列表与详情（只读）', async ({ page }) => {
   await shot(page, '02-buyer-detail')
 })
 
-test('02 主线：预约 → 取消 → 审核上架 → 流转 → 异议（单条串行）', async ({ page }) => {
+/**
+ * 只读：到期待转售拾物 + 延长认领期限入口。
+ * 放在主线之前：此时库里仍有「公示期已过、尚未生成草稿」的拾物，延长按钮才可点。
+ * 只打开弹窗截图，不提交——期限调整会真实改库并写审计，留给人工验收。
+ */
+test('02 管理员：到期待转售拾物与期限调整入口（只读）', async ({ page }) => {
+  await login(page, 'admin')
+  await page.goto('/#/trade-admin')
+  await page.getByRole('tab', { name: '到期待转售拾物' }).click()
+
+  const table = page.locator('.trade-table')
+  await expect(table).toBeVisible()
+  await expect(table).toContainText('认领截止')
+  await shot(page, '14-admin-candidates')
+
+  // 已进入交易处置的拾物不允许改期限（按钮禁用），这里挑一条仍可延长的
+  const extendableRow = table
+    .locator('tr')
+    .filter({ has: page.getByRole('button', { name: '延长认领期限', disabled: false }) })
+    .first()
+  await expect(extendableRow).toBeVisible()
+  await extendableRow.getByRole('button', { name: '延长认领期限' }).click()
+
+  const dialog = page.locator('.el-dialog', { hasText: '延长认领期限' })
+  await expect(dialog).toBeVisible()
+  // 默认预填 15 天后的时间，管理员只需补原因
+  await expect(dialog.locator('input')).not.toHaveValue('')
+  await shot(page, '15-admin-deadline-dialog')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeHidden()
+})
+
+test('03 主线：预约 → 取消 → 审核上架 → 流转 → 异议（单条串行）', async ({ page }) => {
   test.setTimeout(240_000)
 
   // ---------- 买家：预约 ----------
