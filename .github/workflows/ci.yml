@@ -5,6 +5,11 @@ on:
     branches: ["**"]
   pull_request:
     branches: ["**"]
+  # 手动触发：fork 出来的仓库需要先在 Actions 页面点一次「I understand my workflows,
+  # go ahead and enable them」，启用这个动作本身不会补跑历史提交，必须有一次新的
+  # push / PR 才会启动。留 workflow_dispatch 就能在 Actions 页面直接点
+  # 「Run workflow」重跑，不必再推空提交。
+  workflow_dispatch:
 
 jobs:
   lint-and-test:
