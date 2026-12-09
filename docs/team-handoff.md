@@ -229,7 +229,7 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 
 ## 7. 待完成工作
 
-> **当前排期说明（2026-12-09）**：P0-1（推送远端）与 P0-4（统一两把锁）都依赖 GitHub 可达，暂挂起，不计入当前队列。P0-2 / P0-3 / P1-1 / P1-2 / P1-3 均已完成；当前队列只剩 **P1-4（公示期限调整入口）** 与 **P1-5（订单页接「联系对方」）**，两者都是"后端接口已有、前端缺入口"，不依赖网络。
+> **当前排期说明（2026-12-09）**：P0-1（推送远端）与 P0-4（统一两把锁）都依赖 GitHub 可达，暂挂起，不计入当前队列。P0-2 / P0-3 / P1-1～P1-4 均已完成；**只剩 P1-5（订单页接「联系对方」）**，且它不是纯前端活——见该行说明。
 
 ### P0 · 交接前必须处理
 
@@ -247,8 +247,8 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | ~~P1-1~~ | ~~修「全部商品」筛选框显示英文 `Select`~~ → **已完成（2026-12-09）** | `TradeAdminView.vue`：`value=""` 改为哨兵值 `'all'`，查询层再转回空串；`App.vue`：加 `ElConfigProvider :locale="zhCn"` | 空串 value 会让 el-select 回退到 placeholder。顺带补全中文语言包——分页器、日期控件此前也是英文。回归守卫：`e2e/specs/trade-flow.spec.ts` 断言筛选后必须显示「全部商品」 |
 | ~~P1-2~~ | ~~修自动草稿带着内部命名上架~~ → **已完成（2026-12-09）** | `circulation_service.py` 新增 `draft_title()`：标题不再写死「待审核：{分类}」，改为取拾物描述首句（去 `【…】` 标注，4–24 字），否则退回分类名 | 旧的固定前缀在管理员不改标题时会原样出现在市场。描述里「图片为演示占位图」的问题随 P1-3 换图入口一并解决（管理员现在能换图）。回归守卫：`tests/test_circulation.py` 6 组参数化用例 + 市场侧断言不含「待审核」 |
 | ~~P1-3~~ | ~~草稿图片替换入口~~ → **已完成（2026-12-09）** | 后端接口 `POST /admin/products/{id}/images` 早已存在，前端补入口：`TradeAdminView.vue` 草稿弹窗内 `el-upload` + 「上传并替换」 | 后端是**整组替换**而非追加，所以一次提交选中的 1–9 张。`tradeApi.uploadDraftImages` 走 FormData。回归守卫：`tests/test_circulation.py` 覆盖替换/超 9 张/非管理员/已上架四条，e2e 主线真实上传一张图并断言 toast |
-| P1-4 | 公示期限调整入口 | 后端已有接口；前端无入口 | 拾物认领期默认 90 天，可在发布时配置，但管理员无法事后调整 |
-| P1-5 | 交易订单页接「联系对方」 | `views/TradeOrdersView.vue`（当前只显示 `买家 #id / 交付负责人 #id`） | **IM 已完整实现**（`api/im.ts` + `views/ContactDialog.vue` + `views/MessagesView.vue` + `composables/useImSession.ts` + `app/routers/im.py` 6 个路由），缺的只是入口。会话以 `found_id` / `match_id` 为键，订单可经 `product.source_found_id` 复用 existing 拾物会话，属低成本项 |
+| ~~P1-4~~ | ~~公示期限调整入口~~ → **已完成（2026-12-09）** | `TradeAdminView.vue` 新增「到期待转售拾物」标签页（数据来自 `GET /admin/circulation/candidates`）+「延长认领期限」弹窗（`POST /admin/found-items/{id}/claim-deadline`） | 候选列表本身只含**已过期**的拾物，天然就是"待转售 / 待延期"队列。弹窗预填「当前截止 + 15 天」，只允许未来时间；后端仍强制"只能延长"。已进入交易处置的拾物按钮直接禁用（`canExtend()` 只看 `stage` 是否 claiming/draft），避免点出必失败的操作。原因码补了中文映射（`reasonLabels`），不再显示 `already_converted` 这类内部串 |
+| P1-5 | 交易订单页接「联系对方」 | `views/TradeOrdersView.vue`（当前只显示 `买家 #id / 交付负责人 #id`） | **不是前端一次性活**：`im_session` 只有 `match_id` / `found_id` 两个绑定维度，参与者固定为 `lost_user_id` / `finder_user_id`，没有商品或订单维度。若直接复用 `product.source_found_id` 建会话，对端是**拾得者**，而订单的交付负责人 `seller_id` 可能是别人（管理员在审核时指定）——会出现"买家在跟不是交付人的人聊"。两条路：① 前端先用 `found_id` 复用拾物会话，UI 文案改成「联系拾得者」，语义诚实但可能与交付负责人不同人；② 给 `im_session` 加 `product_id`（或 `order_id`）维度并补迁移，对端取 `order.seller_id`，语义准确但要动模型与迁移。**需先定这一条**。另需给 `OrderOut` 补 `source_found_id`（当前不带） |
 
 ### P2 · 明确不在本版范围（不要顺手做）
 
@@ -323,3 +323,4 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | 2026-12-09 | 修「全部商品」筛选框英文 `Select`，补全 Element Plus 中文 locale | `web/src/App.vue`、`web/src/views/TradeAdminView.vue`、`e2e/specs/trade-flow.spec.ts` | type-check 0 错误；build 通过；e2e 加回归断言 |
 | 2026-12-09 | 草稿换图入口（P1-3）：弹窗内 `el-upload` + 「上传并替换」 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`web/src/trade.css`、`e2e/specs/trade-flow.spec.ts` | 后端 4 组新断言全绿；e2e 真实上传一张 PNG 后照常上架，`2 passed (52.5s)` |
 | 2026-12-09 | 默认标题去内部前缀（P1-2）：新增 `draft_title()` | `app/services/circulation_service.py`、`tests/test_circulation.py`、`e2e/prepare-e2e-db.sh`（注释） | 6 组参数化用例 + 市场侧断言；`test_circulation.py` 36 passed |
+| 2026-12-09 | 公示期限调整入口（P1-4）：新增「到期待转售拾物」标签页 + 延长弹窗 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`e2e/specs/trade-flow.spec.ts` | 新增只读 e2e 用例；全量 `3 passed (59.5s)`；原因码补中文映射 |
