@@ -35,18 +35,29 @@ jobs:
 
       - name: Install dependencies
         # v17③：用 pip-compile 冻结的 requirements.lock 安装（可复现构建）；
-        # requirements.txt 保留范围约束作上游源，依赖升级改 requirements.txt 后
-        # 用 `pip-compile requirements.txt -o requirements.lock --allow-unsafe` 再生成 lock。
+        # requirements.txt 保留范围约束作上游源。
+        #
+        # ⚠️ 再生成 lock 必须带 --constraint requirements-backend.lock（P0-4）：
+        # 轻量锁是「后端实际验证过的那一套」，全量锁用它做约束才能保证 CI 装的栈
+        # 和本地/部署一致。漏了这个参数，后端包会漂回旧版本（本轮就是从
+        # fastapi 0.141.1 / starlette 1.7.0 / sqlalchemy 2.1.0 对齐到 0.166 系）。
+        # 完整命令：
+        #   pip-compile --allow-unsafe --no-strip-extras \
+        #     --constraint requirements-backend.lock \
+        #     --output-file requirements.lock requirements.txt
+        # --no-strip-extras 是显式钉住当前行为：pip-tools 8.0 起 --strip-extras
+        # 变成默认，届时输出会变（uvicorn[standard] 拆成不带 extras），
+        # 必须与现有 lock 保持一致，否则每次升级工具都会产生无意义 diff。
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.lock
-          pip install ruff pip-audit
+          pip install -r requirements-dev.txt
 
       - name: Dependency audit (pip-audit)
-        # v17③ 依赖扫描门禁：已知漏洞即失败。豁免登记（修复发布后移除）：
-        # - PYSEC-2026-3740（nltk）：上游 nltk 3.10.3 为最新版、该漏洞暂无修复版本；
-        #   本项目仅用 WordNet 同义词表（本地数据文件，不解析不可信文本），修复发布后移除豁免。
-        run: pip-audit --ignore-vuln PYSEC-2026-3740
+        # v17③ 依赖扫描门禁：已知漏洞即失败。
+        # 原先豁免的 PYSEC-2026-3740（nltk）已在 nltk 3.10.4 修复，本轮随
+        # requirements.lock 升级一同撤掉豁免——留着不管会掩盖将来真实问题。
+        run: pip-audit
 
       - name: Lint (ruff)
         # 仅对后端运行时与测试代码做 lint（tools/ 含不可改动的文档脚本，不纳入 CI lint 面）

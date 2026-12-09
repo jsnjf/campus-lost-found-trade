@@ -87,7 +87,7 @@ if (-not $SkipBackend) {
     if (-not $SkipAudit) {
         if (Test-Path $audit) {
             # 豁免与 CI 保持一致（nltk 上游暂无修复版本，见 ci.yml 注释）
-            Step 'backend audit (pip-audit)' { & $audit --ignore-vuln PYSEC-2026-3740 }
+            Step 'backend audit (pip-audit)' { & $audit }
         } else {
             SkipStep 'backend audit (pip-audit)' 'pip-audit not installed: pip install -r requirements-dev.txt'
         }

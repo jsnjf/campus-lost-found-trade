@@ -1,8 +1,8 @@
 # 本地门禁工具依赖（不是运行时依赖，也不要装进部署镜像）。
 #
-# 用途：让 `scripts/gate.ps1` 在每台机器上跑出与 CI 一致的结果。CI 里这两件是
-#       `pip install ruff pip-audit`（未锁版本），本文件把本地实际验证过的版本钉住，
-#       避免「队友 ruff 版本不同 → 报出不同问题」这类无法复现的争议。
+# 用途：让 `scripts/gate.ps1` 在每台机器上跑出与 CI 一致的结果。CI 也装这份
+#       （`.github/workflows/ci.yml` 的 Install dependencies 步骤），两处钉同一个
+#       版本，避免「队友 ruff 版本不同 → 报出不同问题」这类无法复现的争议。
 #
 # 安装：
 #   .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
