@@ -2,6 +2,30 @@
 
 所有对系统的显著迭代都会记录在本文件。格式：版本 → 改了什么 / 为什么 / 怎么验证的。
 
+## v26 · 两把锁对齐 + 漏洞清零（2026-12-09）
+
+**问题**：仓库里有两份锁，`requirements.lock`（全量，CI 装这份）和 `requirements-backend.lock`（轻量，本地和部署装这份）。逐包比对后发现**两者共有的 47 个包里有 29 个版本不同**——`fastapi 0.141.1 vs 0.166.0`、`starlette 1.7.0 vs 1.10.0`、`sqlalchemy 2.1.0 vs 2.1.10`、`pydantic 2.13.5 vs 2.14.4`。也就是说，同一次提交，CI 验证的运行时和本地/生产跑的不是同一套。CI 一直绿，恰恰说明它没验证到真正部署的东西。
+
+**做法**：以轻量锁为约束重新生成全量锁，而不是反过来。理由是轻量锁那 53 个包是实际跑过 523 条测试、跑过上架交易流程的一套，可信度更高：
+
+```
+pip-compile --allow-unsafe --no-strip-extras \
+  --constraint requirements-backend.lock \
+  --output-file requirements.lock requirements.txt
+```
+
+**没有加 `--upgrade`**。这是关键取舍：不加时 pip-compile 尽量保留现有 pin，只有被约束顶住的包才会动。结果正是想要的——**32 个包变化全部落在后端**，ML 那一片（`torch 2.14.0` / `torchvision 0.29.0` / `ultralytics 8.4.162` / `numpy 1.26.4` / `opencv-python` / `matplotlib`）一行没动，只新增 1 个 `opentelemetry-api`（fastapi 0.166 的新依赖）、0 移除。若图省事加 `--upgrade`，torch 那堆会一起跳版本，等于把一次"对齐"变成一次"全面升级"，风险不可控。
+
+**顺带清掉两处新披露漏洞**。重新生成后 pip-audit 报 `filelock 4.0.3` 8 个 CVE、`setuptools 84.0.0` 1 个 GHSA。用同样方法定向升级（`--upgrade-package filelock --upgrade-package setuptools`）到 `4.4.1` / `84.2.1` 后归零。**注意这两个漏洞不是我这次改坏的**——拿改动前的锁跑，pip-audit 报 75 个（CVE 编号从 `112xxx` 变成 `144xxx`，是漏洞库新披露的），旧锁问题更多。之前「pip-audit 0 漏洞」的结论是基于当时的漏洞库。
+
+**撤掉 nltk 豁免**。`PYSEC-2026-3740` 当初因「上游无修复版」被登记豁免，本轮随锁升级到 `nltk 3.10.4`，不带任何 `--ignore-vuln` 也是 0 漏洞，豁免随之退役（CI / `gate.ps1` / `ACCEPTANCE.md` / 交接手册四处同步）。留着不管会掩盖将来真实问题。
+
+**CI 一并收紧**：`pip install ruff pip-audit` 改为 `pip install -r requirements-dev.txt`，与本地门禁钉同一版本（`ruff 0.17.6` / `pip-audit 2.10.1`）——否则「队友 ruff 报的问题和你不一样」这类争议无法复现。
+
+**踩到的坑**（已写进 `docs/team-handoff.md` §6.4）：`requirements.txt` 里有 `git+https://github.com/openai/CLIP.git`，pip 会真去 clone，而本机 HTTPS 到 GitHub 不通（`CONNECT tunnel failed, response 502`）、只有 SSH 通。不必改依赖文件，用 `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf` / `GIT_CONFIG_VALUE_0=https://github.com/` 三个环境变量把当前进程内的 https 临时导到 SSH 即可，不动任何配置文件。
+
+**验证**：逐包 diff 确认只动后端；`pip-audit -r requirements.lock` 零豁免 **0 漏洞**（`clip` 是 git 包、不在 PyPI，历次都是跳过项）；`git diff` 无 `--index-url` 镜像行、`pillow` 仍为 `13.0.0`；门禁 `7/7` 全绿（ruff / audit / eval F1 78.0% / pytest 523 passed / 前端 type-check + 8 单测 + build）。
+
 ## v25 · 订单页可以直接联系拾得者（2026-12-09）
 
 背景：IM 整套能力（会话、消息轮询、禁链接、门控、会话列表）早就完整，`BoardView` / `MatchesView` 也都有入口，唯独"买了东西想问一句"没有——买家在订单页只能看到一串 `买家 #id / 交付负责人 #id`。

@@ -149,3 +149,21 @@ Docker 引擎未运行，因此提供了部署文件但未执行镜像构建与�
 **验证方式**：`git diff --quiet backup/pre-push-2026-12-09 HEAD` 确认重接后工作树内容与推送前逐字节一致（只少那两个残留），所以没有重跑门禁；再从远端全新克隆一份，HEAD = `4590f30`、450 个文件、无 `.db-wal`，确认队友拿到的是干净可用的仓库。基线标签 `baseline-2026-12-09` 改指远端初始提交 `40c82b4` 后一并推送（原指向的本地根提交在重接后已不在主线历史上，直接推会额外带一个孤儿快照）。
 
 **遗留**：CI 会在这次推送后首次真正跑起来。它装的是全量 `requirements.lock`（fastapi 0.141.1 一系），而本地验的是 `requirements-backend.lock`（0.166.0 一系），两者 47 个共同依赖里有 29 个版本不同——这正是 P0-4 要解决的问题。若 CI 失败，先看是否为此类版本漂移，别急着改代码。
+
+## 2026-12-09 两把锁对齐（P0-4）
+
+**问题确认**：`requirements.lock`（CI 装）与 `requirements-backend.lock`（本地/部署装）共有 47 个包，其中 29 个版本不同，后端核心栈整体差一个世代（fastapi 0.141.1 vs 0.166.0、starlette 1.7.0 vs 1.10.0、sqlalchemy 2.1.0 vs 2.1.10、pydantic 2.13.5 vs 2.14.4）。CI 全绿并不代表它验证了真正部署的栈。
+
+**做法**：以轻量锁为约束重生成全量锁，不加 `--upgrade`（只让被约束顶住的包动）。结果 32 个包变化全部落在后端，`torch/torchvision/ultralytics/numpy/opencv/matplotlib` 零变化，新增 `opentelemetry-api`（fastapi 0.166 的新依赖）1 个、移除 0 个。
+
+**同轮清掉新披露漏洞**：重生成后 pip-audit 报 `filelock 4.0.3`（8 个 CVE）与 `setuptools 84.0.0`（GHSA-xmj3-9gf7-h52w），定向升到 `4.4.1` / `84.2.1` 后归零。这两个不是本次改动引入——用改动前的锁跑，pip-audit 报 75 个，旧锁问题更多（CVE 编号由 `112xxx` 变 `144xxx`，属漏洞库新披露）。
+
+**撤掉 nltk 豁免**：`PYSEC-2026-3740` 在 `nltk 3.10.4` 已修复，零豁免审计为 0 漏洞，故从 CI、`gate.ps1`、`ACCEPTANCE.md`、交接手册四处一并移除。
+
+**CI 收紧**：`pip install ruff pip-audit` 改为 `pip install -r requirements-dev.txt`，与本地钉同一版本，消除「ruff 版本不同报不同问题」的争议。
+
+**踩坑与解法**：CLIP 是 `git+https://` 依赖，pip 会真 clone，而本机 HTTPS 到 github.com 不通（502）、仅 SSH 通。解法是给当前进程设 `GIT_CONFIG_COUNT=1` + `GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf` + `GIT_CONFIG_VALUE_0=https://github.com/`，让 git 子进程把 https 重写到 SSH，不改任何配置文件、不动 `requirements.txt`。完整操作与三个必查项已写入 `docs/team-handoff.md` §6.4。
+
+**已知偏差（接受）**：`uvicorn[standard]` 在 Linux 上会额外拉 `uvloop`，而 lock 是 Windows 生成的、不含 uvloop，因此 CI 装的包比 lock 多一个。功能无影响，彻底消除需改用 `--strip-extras` 并重跑一轮验证，暂按已知偏差记录。
+
+**验证**：`pip-audit -r requirements.lock` 零豁免 0 漏洞；锁内无 `--index-url` 镜像行；`pillow` 仍 `13.0.0`；门禁 `7/7`（pytest 523 passed / 8 skipped）。

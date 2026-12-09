@@ -263,17 +263,66 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 .venv\Scripts\python.exe -m pytest -q --basetemp=.local\pytest-tmp   # 523 passed / 8 skipped，约 124 秒
 .venv\Scripts\python.exe -m ruff check app tests
-.venv\Scripts\pip-audit.exe --ignore-vuln PYSEC-2026-3740
+.venv\Scripts\pip-audit.exe
 .venv\Scripts\python.exe evaluation\run_eval.py
 ```
 
 评测门禁：主集 F1 需 ≥ 76（阈值来自 config `EVAL_FAIL_UNDER`），当前 **78.0%**。红线定义见 `ACCEPTANCE.md`。
 
+### 6.4 重新生成全量锁（改依赖后必读）
+
+`requirements.lock` 不是手写的，是 `pip-compile` 算出来的。**必须带 `--constraint requirements-backend.lock`**，否则后端包会漂回旧版本——这就是 P0-4 要修的病根。
+
+```cmd
+cd /d E:\CodexWork\campus-lost-found-trade
+set PYTHONUTF8=1
+.venv\Scripts\python.exe -m pip install pip-tools
+.venv\Scripts\pip-compile.exe --allow-unsafe --no-strip-extras ^
+  --constraint requirements-backend.lock ^
+  --output-file requirements.lock requirements.txt
+```
+
+三个参数各有用途，少一个都会出问题：
+
+- `--constraint requirements-backend.lock`：让全量锁服从「后端实际验证过的那一套」
+- `--no-strip-extras`：钉住当前行为。pip-tools 8.0 起 `--strip-extras` 变默认，届时 `uvicorn[standard]` 会被拆成不带 extras，同样命令会产出无意义的大 diff
+- `PYTHONUTF8=1`：`requirements.txt` 里有中文注释，pip-compile 在 Windows 默认按 GBK 读文件，会抛 `UnicodeDecodeError`
+
+**只改某个包（不打散其他 pin）**，别加 `--upgrade`（那是全量升，ML 那堆会一起动），用定向升级：
+
+```
+.venv\Scripts\pip-compile.exe --allow-unsafe --no-strip-extras ^
+  --constraint requirements-backend.lock ^
+  --upgrade-package filelock --upgrade-package setuptools ^
+  --output-file requirements.lock requirements.txt
+```
+
+**坑 1：本机 HTTPS 到 github.com 不通，但 SSH 通。** `requirements.txt` 里有 `git+https://github.com/openai/CLIP.git`，pip 会真的去 clone，HTTPS 一断就报 `schannel: server closed abruptly` / `CONNECT tunnel failed, response 502`，整个命令失败。不必改 `requirements.txt`，用 git 的 URL 重写把这次命令内的 https 临时导到 SSH：
+
+```cmd
+set GIT_TERMINAL_PROMPT=0
+set GIT_CONFIG_COUNT=1
+set GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf
+set GIT_CONFIG_VALUE_0=https://github.com/
+```
+
+这三个变量只对当前窗口生效，不改任何配置文件；`pip-audit` 装包时同样会走到 git，也需要它们。
+
+**坑 2：生成后必查三件事**
+
+```
+git diff requirements.lock            # 只该动后端包，torch/numpy/ultralytics 一行都不该变
+findstr /i "index-url" requirements.lock   # 有就删掉，pip-compile 会写回本机镜像行
+findstr "^pillow==" requirements.lock      # 必须还是 13.0.0
+```
+
+**坑 3：`uvicorn[standard]` 在 Linux 上会额外拉 `uvloop`**，而 uvloop 不在 lock 里（Windows 上生成时装不了它），所以 CI 装的包比 lock 多一个。功能无影响（asyncio 事件循环照跑），要彻底消除得改用 `--strip-extras`，届时需重跑一轮全量验证——目前按「已知偏差」接受。
+
 ---
 
 ## 7. 待完成工作
 
-> **当前排期说明（2026-12-09）**：P0-1 / P0-2 / P0-3 / P1-1～P1-5 均已完成，远端 `main` 已推送、可用 SSH 克隆。**队列只剩 P0-4（统一两把锁）**，它需要能访问 GitHub 才能重新编译锁文件（CLIP 是 git 依赖）。
+> **当前排期说明（2026-12-09）**：P0 与 P1 全部完成，远端 `main` 已推送、可用 SSH 克隆。**待办队列已清空**，下一步是部署与业务迭代（支付、推荐、模型识别恢复），不再有「拦住别人的活」。
 
 ### P0 · 交接前必须处理
 
@@ -281,7 +330,7 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 |---|---|---|---|
 | ~~P0-1~~ | ~~推送 GitHub 并让队友克隆~~ → **已完成（2026-12-09）** | 远端 `git@github.com:jsnjf/campus-lost-found-trade.git`，`main` = `4590f30`，20 个提交；基线标签 `baseline-2026-12-09` 指向远端初始提交 `40c82b4` | 实际做法：远端原本只有 1 个初始提交，内容与本地根快照一致（只多两个误入库的 SQLite 残留），因此用 `git rebase --onto origin/main 443e547` 把本地 18 个提交整体重接上去，零冲突，再把残留 `git rm --cached` 掉。已用全新克隆验证：450 个文件、无 `.db-wal`。队友用 `git clone git@github.com:jsnjf/campus-lost-found-trade.git` 即可（私有仓库需先在 Settings → Collaborators 邀请） |
 | ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
-| P0-4 | 统一两把锁的核心版本 | `requirements.lock`、`.github/workflows/ci.yml:42` | 轻量锁是 0.166.0 一系、CI 装的全量锁是 0.141.1 一系，同一次提交两边跑的不是同一版本。生成命令需给全量锁加 `--constraint requirements-backend.lock`，但 CLIP 是 git 依赖、当前无法访问 GitHub，须等网络恢复 |
+| ~~P0-4~~ | ~~统一两把锁的核心版本~~ → **已完成（2026-12-09）** | `requirements.lock` 以 `requirements-backend.lock` 为约束重新生成；CI 装 `requirements-dev.txt`、撤掉 nltk 豁免 | 后端 32 个包对齐到 0.166 系，ML 那一片（torch/torchvision/ultralytics/numpy）零变化；`filelock 4.0.3→4.4.1`、`setuptools 84.0.0→84.2.1` 修掉新披露漏洞；pip-audit 零豁免 0 漏洞；门禁 7/7。**重生成方法见 §6.4**（本机 HTTPS 到 GitHub 不通，需 SSH 重写，坑记在那里） |
 | ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 523 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
 
 ### P1 · 用户能看见的功能缺口
@@ -371,3 +420,4 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | 2026-12-09 | 订单页接「联系拾得者」（P1-5，方案 A）：`OrderOut` 补 `source_found_id` | `app/schemas/trade.py`、`app/routers/trade.py`、`web/src/api/trade.ts`、`web/src/views/TradeOrdersView.vue`、`web/src/views/ContactDialog.vue`、`tests/test_circulation.py`、`e2e/specs/trade-flow.spec.ts` | 三处接口断言 `source_found_id` 指回来源拾物；e2e 真实开对话框 `3 passed (1.0m)`；门禁 7/7，pytest 523 passed |
 | 2026-12-09 | 推送到 GitHub（P0-1）：`rebase --onto origin/main 443e547` 重接 18 个提交 | 远端 `main` = `4590f30`；清理 `tests/_mvp_qa_3264.db-wal/-shm`；`baseline-2026-12-09` 改指 `40c82b4` 后推送 | `ssh -T` 认证通过；全新克隆验证 450 文件、无 `.db-wal`；`git status -sb` 与远端一致 |
 | 2026-12-09 | 手册补「队友怎么拿代码」一节（原 §3 直接从本地装依赖讲起，缺克隆步骤） | `docs/team-handoff.md`：新增 §3.0；§1 现状与 §5.4 仓库状态同步更新 | 含一次性 SSH 准备、克隆/日常同步命令、四种拉取失败现象对照表、HTTPS 不通的环境提示 |
+| 2026-12-09 | 两把锁对齐（P0-4）：`requirements.lock` 以轻量锁为约束重生成 | `requirements.lock`、`.github/workflows/ci.yml`、`requirements-dev.txt`、`scripts/gate.ps1`、`ACCEPTANCE.md` | 32 个包全为后端、ML 零变化；`filelock→4.4.1`/`setuptools→84.2.1` 清零新披露漏洞；撤 nltk 豁免后零豁免 0 漏洞；门禁 7/7。新增 §6.4 记录重生成方法与 SSH 重写坑 |
