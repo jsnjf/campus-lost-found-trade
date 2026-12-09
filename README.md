@@ -49,7 +49,7 @@ npm.cmd run dev -- --host 127.0.0.1
 - [开发与验证记录](docs/implementation-progress.md)
 - [OpenAPI](docs/openapi.json)
 
-部分交接文档中的 E 盘路径是维护者本机位置，其他成员请替换成自己的克隆路径。
+文档中的命令统一从仓库根目录执行，不再写死本机绝对路径；`docs/implementation-progress.md` 里出现的 `E:\CodexWork\tools\mysql` 等属于维护者本机的历史验证记录，仅作参考，不代表当前环境。
 
 ## 验证与上传范围
 

@@ -10,8 +10,8 @@
 
 ## 1. 工程位置与技术栈
 
-- 主工程：`E:\CodexWork\campus-lost-found-trade`
-- 前端目录：`E:\CodexWork\campus-lost-found-trade\web`
+- 主工程：本仓库根目录（以下命令如未特别说明，均在仓库根目录执行）
+- 前端目录：仓库根目录下的 `web`
 - 技术栈：Vue 3、TypeScript、Vite、Vue Router、Pinia、Element Plus、Axios。
 - 路由使用 Hash 模式，例如 `/#/market`。
 - 后端：FastAPI，接口前缀为 `/api/v1`；当前本机演示使用 SQLite。
@@ -25,7 +25,7 @@
 在 PowerShell 中执行：
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade
+# 在仓库根目录执行
 $env:DEBUG = 'true'
 $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/run_backend.py --port 8000
@@ -40,7 +40,7 @@ $env:PYTHONUTF8 = '1'
 另开一个 PowerShell 终端：
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade\web
+Set-Location web    # 从仓库根目录进入前端目录
 npm.cmd run dev -- --host 127.0.0.1
 ```
 
@@ -49,7 +49,7 @@ npm.cmd run dev -- --host 127.0.0.1
 本机依赖已经安装。仅首次安装或重新安装依赖时执行：
 
 ```powershell
-$env:npm_config_cache = 'E:/CodexWork/cache/npm'
+npm config set cache "E:/CodexWork/cache/npm"   # 仅首次：缓存放到剩余空间充足的盘，也可换成任意本机目录
 npm.cmd ci --no-audit --no-fund
 ```
 

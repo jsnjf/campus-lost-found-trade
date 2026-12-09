@@ -1,6 +1,6 @@
 # 到期拾物转售：后端交付与前端对接
 
-主工程位置：`E:\CodexWork\campus-lost-found-trade`。原失物招领前端已接入市场、订单、审核和异议 Demo，见 [前端体验说明](frontend-demo.md)。本文件保留完整后端接口约定，供后续完善页面使用。
+仓库位置：本仓库根目录（后端 `app`、前端 `web` 均在其下，命令默认从仓库根目录执行）。原失物招领前端已接入市场、订单、审核和异议 Demo，见 [前端体验说明](frontend-demo.md)。本文件保留完整后端接口约定，供后续完善页面使用。
 
 ## 1. 当前业务范围
 
@@ -13,7 +13,7 @@
 依赖、缓存和数据均建议放 E 盘。在 PowerShell 中执行：
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade
+# 已进入仓库根目录（克隆后 cd 到该目录即可）
 $env:DEBUG = 'true'
 $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/run_backend.py
@@ -169,7 +169,7 @@ $env:PYTHONUTF8 = '1'
 原 Dockerfile 保留供模型成员参考；本次后端应使用轻量文件，它不安装模型。Docker 数据目录由宿主机 Docker 设置决定，Windows 上首次拉镜像前检查磁盘位置；本次没有替用户迁移 Docker 数据目录。
 
 ```powershell
-$env:TEMP = 'E:\CodexWork\tmp'
+$env:TEMP = Join-Path $PWD '.tmp'   # 任意有剩余空间的本地目录
 $env:TMP = $env:TEMP
 .venv\Scripts\python.exe -m pytest -q --disable-warnings
 ```

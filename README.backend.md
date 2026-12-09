@@ -9,7 +9,7 @@
 - [复用来源与许可](docs/third-party-notices.md)
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade
+# 已进入仓库根目录（克隆后 cd 到该目录即可）
 $env:DEBUG = 'true'
 $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/run_backend.py

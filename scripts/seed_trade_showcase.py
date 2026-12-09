@@ -89,6 +89,9 @@ def main():
                 if price:
                     product.price = Decimal(price)
                     product.disposal_basis = "本地虚构演示数据，仅用于展示转售流程。"
+                # 会话配置为 autoflush=False，approve 内部以 populate_existing 重读商品行；
+                # 若不在审核前落盘，内存中刚填的价格/卖家会被旧快照覆盖而校验失败。
+                db.flush()
                 if stage == "on_sale":
                     service.approve(product.id, admin)
             db.commit()

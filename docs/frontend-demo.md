@@ -1,6 +1,6 @@
 # 原失物招领前端 + 到期转售 Demo
 
-主工程：`E:\CodexWork\campus-lost-found-trade`，前端位于 `web`。本 Demo 调用真实后端和本地 SQLite，所有演示商品为虚构物品，图片为示意插图。
+主工程：本仓库根目录，前端位于 `web`。本 Demo 调用真实后端和本地 SQLite，所有演示商品为虚构物品，图片为示意插图。
 
 ## 现在打开
 
@@ -36,7 +36,7 @@
 后端：
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade
+# 在仓库根目录执行
 $env:DEBUG = 'true'
 $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/run_backend.py --port 8000
@@ -45,7 +45,7 @@ $env:PYTHONUTF8 = '1'
 前端：
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade\web
+Set-Location web    # 从仓库根目录进入前端目录
 npm.cmd run dev -- --host 127.0.0.1
 ```
 
@@ -54,7 +54,7 @@ npm.cmd run dev -- --host 127.0.0.1
 首次在新的本地数据库准备样例时，先按后端说明初始化数据库，再执行：
 
 ```powershell
-Set-Location E:\CodexWork\campus-lost-found-trade
+# 在仓库根目录执行
 $env:DEBUG = 'true'
 $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/seed_trade_demo.py
