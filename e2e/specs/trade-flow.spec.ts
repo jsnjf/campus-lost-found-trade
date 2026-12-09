@@ -160,6 +160,9 @@ test('02 主线：预约 → 取消 → 审核上架 → 流转 → 异议（单
   await expect(page.locator('.el-dialog')).toBeHidden({ timeout: 10_000 })
   await page.locator('.el-select', { has: page.locator('[aria-label="筛选商品状态"]') }).click()
   await page.getByRole('option', { name: '全部商品' }).click()
+  // 回归守卫：'all' 哨兵值 + 中文 locale 生效后，筛选框必须显示「全部商品」；
+  // 此前 value="" 会让它回退到 placeholder，界面上是一个英文 "Select" 的空框。
+  await expect(page.locator('.el-select', { has: page.locator('[aria-label="筛选商品状态"]') })).toContainText('全部商品')
   const listed = page.locator('.trade-table tr', { hasText: draftTitle }).first()
   await expect(listed).toContainText('在售')
   await expect(listed).toContainText('¥ 19.90')

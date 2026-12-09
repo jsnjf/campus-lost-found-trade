@@ -4,7 +4,7 @@
     <div class="trade-flow"><span>拾物公示</span><span>到期生成草稿</span><span>管理员审核</span><span>上架与交付</span></div>
     <el-tabs v-model="tab" @tab-change="page = 1; load()"><el-tab-pane label="商品与草稿" name="products" /><el-tab-pane label="归属异议" name="reviews" /></el-tabs>
     <div class="trade-toolbar">
-      <el-select v-if="tab === 'products'" v-model="status" aria-label="筛选商品状态" style="width: 170px" @change="page = 1; load()"><el-option label="全部商品" value="" /><el-option v-for="value in statuses" :key="value" :label="productLabels[value]" :value="value" /></el-select>
+      <el-select v-if="tab === 'products'" v-model="status" aria-label="筛选商品状态" style="width: 170px" @change="page = 1; load()"><el-option label="全部商品" value="all" /><el-option v-for="value in statuses" :key="value" :label="productLabels[value]" :value="value" /></el-select>
       <span class="lf-muted">共 {{ total }} 条记录</span><el-button :loading="loading" @click="load">刷新</el-button>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -54,6 +54,9 @@ import { adminApi } from '@/api/admin'
 import type { AdminUserOut } from '@/types'
 const statuses = ['draft', 'on_sale', 'reserved', 'sold', 'frozen', 'removed']
 const tab = ref('products')
+// 'all' 是「全部商品」的哨兵值：不能用空字符串——el-select 拿空串会回退到 placeholder，
+// 用户看到的是一个空白框（且未配 locale 时显示英文 "Select"），无法判断当前筛的是什么。
+const ALL_STATUS = 'all'
 const status = ref('draft')
 const page = ref(1)
 const total = ref(0)
@@ -79,7 +82,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    if (tab.value === 'products') { const result = await tradeApi.adminProducts(status.value, page.value); products.value = result.items; total.value = result.total }
+    if (tab.value === 'products') { const result = await tradeApi.adminProducts(status.value === ALL_STATUS ? '' : status.value, page.value); products.value = result.items; total.value = result.total }
     else { const result = await tradeApi.reviews(true, page.value); reviews.value = result.items; total.value = result.total }
   } catch { error.value = '管理记录加载失败，请点击刷新重试。' }
   finally { loading.value = false }
