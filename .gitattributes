@@ -3,3 +3,7 @@
 # (the Windows default) that would otherwise mark the whole tree stale.
 # Binaries are auto-detected and left untouched.
 * text=auto eol=lf
+
+# Windows 批处理必须保留 CRLF：cmd 解析 LF 行尾的 start/括号块会出错。
+*.bat text eol=crlf
+*.cmd text eol=crlf
