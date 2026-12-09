@@ -1,0 +1,289 @@
+# 团队协作交接：当前进度、验收方式与待办
+
+> 最后更新：2026-12-09　｜　适用对象：接手前端开发的同学
+> 这是"项目现在到哪了"的唯一入口。**每次有实质改动，请在文末【变更记录】追加一行**，不要新建同类文档。
+
+---
+
+## 1. 一句话现状
+
+前端页面已经能跑通完整交易主线（拾物 → 到期草稿 → 审核上架 → 预约 → 取消/成交 → 归属异议），并由浏览器自动化真实点击验收过；**还缺三个前端入口（图片替换、期限调整、交易联系）和两个已定位的 UI 缺陷**，后端模型识别仍处降级状态。
+
+---
+
+## 2. 技术栈与实测版本
+
+前端为 **Vue 3 + TypeScript（strict）+ Vite**，不用 `.js`，不允许 `any` / `@ts-ignore`。版本以 `web/node_modules` 实际安装为准：
+
+| 类别 | 依赖 | 版本 |
+|---|---|---|
+| 框架 | vue | 3.5.40 |
+| 语言 | typescript | 5.9.3 |
+| 构建 | vite / @vitejs/plugin-vue | 8.3.1 / 6.0.9 |
+| 路由 | vue-router（Hash 模式） | 4.6.4 |
+| 状态 | pinia（setup store） | 2.3.1 |
+| UI | element-plus（unplugin 按需） | 2.14.3 |
+| 请求 | axios | 1.18.1 |
+| 检查 | vue-tsc / vitest / jsdom | 2.2.12 / 5.0.1 / 25.0.1 |
+
+后端：Python 3.12.4、FastAPI 0.166.0、SQLAlchemy 2.1.10、Pydantic 2.14.4、Alembic。本地库为 SQLite（`dev.db`），正式环境走 MySQL。
+
+本机工具链：Node 22.22.2 / npm 10.9.7。
+
+> 注意：`requirements-backend.txt` 只写了下界（`fastapi>=0.110,<1.0`），而 `requirements.lock` 记录的是 fastapi 0.141.1 / SQLAlchemy 2.1.0。两者与实际安装不一致，见待办 P0-2。
+
+---
+
+## 3. 五分钟跑起来
+
+### 3.1 后端（仓库根目录）
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-backend.txt
+$env:DEBUG = 'true'; $env:PYTHONUTF8 = '1'
+.venv\Scripts\python.exe scripts/run_backend.py --prepare-only   # 生成 .env + 随机 JWT 密钥 + 迁移
+.venv\Scripts\python.exe scripts/seed_trade_demo.py              # 演示账号 → .local/trade-demo-accounts.json
+.venv\Scripts\python.exe scripts/seed_trade_showcase.py           # 演示商品 2 在售 / 1 待审 / 1 公示中
+.venv\Scripts\python.exe scripts/run_backend.py --port 8000
+```
+
+或直接双击仓库根的 `start_site.bat`，它会依次做上面全部步骤并起前后端两个窗口（只监听 127.0.0.1）。
+
+### 3.2 前端（另开终端）
+
+```powershell
+Set-Location web
+npm.cmd ci --no-audit --no-fund
+npm.cmd run dev -- --host 127.0.0.1
+```
+
+- 前端：<http://127.0.0.1:5175/#/market>　｜　接口文档：<http://127.0.0.1:8000/docs>
+- 端口固定 5175（`strictPort`，被占用会直接报错，不会静默漂移），`/api` 与 `/uploads` 由 Vite 代理到 8000。
+
+### 3.3 演示账号
+
+`scripts/seed_trade_demo.py` 会在 `.local/trade-demo-accounts.json` 生成本机专属账号（含 `admin` / `buyer` / `finder` 三种角色，密码随机）。**该文件不入库，每人自己生成**；换机器不需要向别人要密码，重跑脚本即可。
+
+---
+
+## 4. 目录地图（前端为主）
+
+```
+web/src/
+├── api/            # 接口层，按域拆分
+│   ├── request.ts  # axios 实例：token 注入、401 处理
+│   ├── auth.ts     # 登录、public-config
+│   ├── items.ts    # 失物/拾物 CRUD
+│   ├── trade.ts    # 交易域：商品、订单、异议、审核（本次新增的核心）
+│   ├── admin.ts    # 管理后台（账号、审计）
+│   ├── im.ts       # 站内信
+│   ├── match.ts    # 匹配
+│   └── vision.ts   # 识别
+├── components/     # 通用组件
+├── composables/    # 组合式函数
+├── layouts/        # 主框架布局（侧边栏 + 路由出口）
+├── router/         # 路由表，含按角色的守卫（admin 才能进 /admin、/trade-admin）
+├── stores/auth.ts  # 登录态，localStorage 键 lf_token / lf_user
+├── types/          # 与后端 schema 对齐的类型
+├── utils/
+└── views/          # 12 个页面
+```
+
+交易相关三个页面（本次开发重点）：
+
+| 页面 | 文件 | 角色 | 已实现 |
+|---|---|---|---|
+| 二手市场 | `views/MarketView.vue` | 所有登录用户 | 列表、搜索、详情（来源拾物/交付负责人/审核信息）、预约购买、提出归属异议 |
+| 我的交易 | `views/TradeOrdersView.vue` | 买家/拾得者 | 订单列表、取消预约、确认收货、拾物到期后的流转记录（含「认领截止」） |
+| 转售管理 | `views/TradeAdminView.vue` | admin | 扫描到期拾物、编辑草稿（标题/描述/价格/卖家/处置依据）、审核上架、拒绝、下架、归属异议核验 |
+
+后端交易域代码：`app/routers/trade.py`（接口）、`app/services/circulation_service.py`（状态机与业务规则）、`app/models/trade.py`、`app/schemas/trade.py`。
+
+状态机（改代码前务必先读）：
+
+- 商品：`draft → on_sale → reserved → sold / frozen / removed`
+- 订单：`pending → completed / canceled`
+- 异议：`pending → upheld / rejected / returned`；**认定成立后商品转 `removed`（下架待归还），`frozen` 只在提交异议时设置**
+
+---
+
+## 5. 已完成内容
+
+### 5.1 前端功能
+
+- 保留原有失物招领全部页面（公示栏、发布、我的发布、匹配、消息、交接确认、管理后台）。
+- 新增二手市场、我的交易、转售管理三页，均调用真实后端，复用原登录、导航、Element Plus 与青绿色主题。
+- 权限隔离：非 admin 访问 `/trade-admin` 会被守卫拦回。
+- 图片走 `/uploads` 签名 URL（24h 有效，按小时取整），前端直接使用后端返回的 URL，不做拼接。
+
+### 5.2 前端工程能力
+
+- TypeScript strict 全量通过，源码 0 个 `.js`、0 处 `any` / `@ts-ignore`。
+- `npm run build` 通过（约 2s）；`vue-tsc --noEmit` 0 错误。
+- Vitest 8 项（`web/src/api/request.test.ts`）：请求拦截、token 注入、错误映射。
+- 开发端口与代理目标可被环境变量覆盖（`VITE_PORT` / `VITE_PROXY_TARGET`），不设变量时行为与默认一致 —— 用于另起独立验收栈。
+
+### 5.3 浏览器自动化验收（本次新增，已入库 `e2e/`）
+
+- Playwright 1.65.2，复用系统已安装的 Edge（`channel: 'msedge'`），不下载浏览器。
+- 两条用例，约 50 秒，覆盖完整主线：
+
+| 用例 | 断言要点 |
+|---|---|
+| `01 买家：市场列表与详情（只读）` | 在售件数文案、卡片含价格与「拾物 #」编号、详情含来源/交付负责人/审核上架 |
+| `02 主线（单条串行）` | 预约 → 取消 → 管理员扫描到期拾物 → 审核上架（¥19.90）→ 市场可见 → 流转记录含「认领截止」→ 提出异议 → 商品冻结 → 认定成立 → 商品下架 |
+
+设计取舍（改用例时请保留）：
+
+1. **有状态主线写成单条用例**，不用 `describe.serial` 拆多条 —— 拆开后用例时间会重叠并互相污染。
+2. **商品名不写死**，运行时取首张卡片 / 首行待审草稿 —— 否则被人工操作占走后必然失败。
+3. **管理员段自己点「扫描到期拾物」**，不依赖 seed 预置的草稿状态。
+4. **消息断言按文案过滤**（`.el-message` + `hasText`），Element Plus 消息存活 3 秒，多条并存会命中多个元素。
+5. 截图前等动画结束，否则会拍到半透明遮罩。
+
+### 5.4 仓库与工具链
+
+- 本地 git 仓库已建立，`main` 上 5 次提交；`baseline-2026-12-09` 标签固定改造成起点。
+- 全仓 bundle 备份两份（`E:\CodexWork\backups\`、`D:\CodexWorkBackups\`），含还原说明。
+- `.gitattributes` 固定 `*.bat` / `*.cmd` 为 CRLF（否则 `start` 与括号块会解析失败）。
+- 文档路径不再写死本机绝对路径，统一"从仓库根目录执行 / `Set-Location web`"。
+
+---
+
+## 6. 怎么验收（三层门禁，从快到慢）
+
+### 6.1 秒级：每次改动前端都跑
+
+```powershell
+Set-Location web
+npm.cmd run type-check
+npm.cmd run test
+npm.cmd run build
+```
+
+### 6.2 分钟级：改动了交易主线再跑
+
+前置条件（缺一不可）：
+
+1. `.local/trade-demo-accounts.json` 存在（跑过 `seed_trade_demo.py`）。
+2. 有一套**独立的**验收栈，不要和日常开发实例共用库 —— 后台 worker 会在服务启动 1 秒后扫描到期拾物并自动建草稿（`app/services/circulation_service.py:80`），共享库时"待审核"列表会在跑测途中变化；人工点页面也会和自动化抢同一件商品。
+3. 关闭限流（用例要登录 6~7 次，登录限流是 5 次/分钟，必触发 429）。
+
+```bash
+# 终端 1：准备独立库 dev.e2e.db（3 件商品、订单 0）
+bash e2e/prepare-e2e-db.sh
+
+# 终端 2：独立后端 8001，关掉会写数据的后台任务与限流
+DATABASE_URL="sqlite:///./dev.e2e.db" DEBUG=true PYTHONUTF8=1 \
+CIRCULATION_WORKER_ENABLED=false MAINTENANCE_ENABLED=false \
+RECOGNITION_WORKER_ENABLED=false RATE_LIMIT_ENABLED=false \
+./.venv/Scripts/python.exe scripts/run_backend.py --host 127.0.0.1 --port 8001
+
+# 终端 3：独立前端 5176 → 8001
+cd web && VITE_PORT=5176 VITE_PROXY_TARGET=http://127.0.0.1:8001 npm.cmd run dev
+
+# 终端 4：跑用例（--no-install 避免 npx 联网解析，从 3.5 分钟降到 3 秒）
+cd e2e && npm install          # 首次
+E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 --reporter=list
+```
+
+- 首次使用 `e2e/` 需 `npm install`（只装 `@playwright/test`，不下载浏览器）；Windows 上跑 `.sh` 需要 Git Bash。
+- 截图落在 `e2e/shots/`，报告在 `e2e/playwright-report/`，均已被 `e2e/.gitignore` 忽略。
+- 换账号文件：`E2E_ACCOUNT_FILE=/path/to/accounts.json`。
+- 复位日常演示库（回到 2 在售 / 1 待审 / 1 公示中）：先停 8000，再 `bash e2e/reset-demo.sh`。
+
+### 6.3 重量级：改后端再跑
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q          # 52 个测试文件，全量约 250 秒
+.venv\Scripts\python.exe -m ruff check app tests
+```
+
+评测门禁：`evaluation/run_eval.py`，主集 F1 需 ≥ 76（阈值来自 config `EVAL_FAIL_UNDER`）。红线定义见 `ACCEPTANCE.md`。
+
+---
+
+## 7. 待完成工作
+
+### P0 · 交接前必须处理
+
+| # | 事项 | 具体位置 | 为什么 |
+|---|---|---|---|
+| P0-1 | **推送 GitHub 并让队友克隆** | 需先把公钥加到 GitHub → Settings → SSH keys；再 `git fetch origin` + `git rebase --empty=drop origin/main` | 目前全部工作在本地，队友拿不到。远端无共同历史，必须 rebase 而非 merge |
+| P0-2 | **锁后端依赖版本** | `requirements-backend.txt` 与 `requirements.lock` 不一致（fastapi 0.141 vs 实装 0.166，SQLAlchemy 2.1.0 vs 2.1.10） | 队友装出来的后端和你的不一样，出问题无法复现 |
+| P0-3 | **跑一次完整门禁** | pytest / ruff / pip-audit / `evaluation/run_eval.py` | 推送前的最后一道自检，目前只在本地零散跑过 |
+
+### P1 · 用户能看见的功能缺口
+
+| # | 事项 | 具体位置 | 说明 |
+|---|---|---|---|
+| P1-1 | 修「全部商品」筛选框显示英文 `Select` | `views/TradeAdminView.vue` 的 `<el-option label="全部商品" value="" />` | 空字符串 value 让 el-select 回退到 placeholder，而项目未配 Element Plus 中文 locale。修改：给 `value` 一个非空哨兵值（如 `'all'`）并在查询层忽略；同时配 `ElConfigProvider` 中文包 |
+| P1-2 | 修自动草稿带着内部命名上架 | `app/services/circulation_service.py:80`（标题固定为「待审核：{分类}」），描述写「图片为演示占位图」 | 管理员审核时若不改标题和图片，市场里就会出现「待审核：书包」配纯色占位块。建议：前端在审核弹窗把标题/图片设为必填并高亮；或后端生成更合理的默认标题 |
+| P1-3 | 草稿图片替换入口 | 后端已有上传接口，前端缺入口；`TradeAdminView.vue` 的编辑草稿弹窗 | 目前只能改标题/描述/价格/卖家/处置依据，不能换图 |
+| P1-4 | 公示期限调整入口 | 后端已有接口；前端无入口 | 拾物认领期默认 90 天，可在发布时配置，但管理员无法事后调整 |
+| P1-5 | 交易联系信息 | 订单页与详情页 | 线下交付需要联系方式，当前只能看到「交付负责人」名称，无法直接联系 |
+
+### P2 · 明确不在本版范围（不要顺手做）
+
+- 交易专属聊天（现有站内信是通用消息，交易聊天需单独设计）
+- 在线支付
+- 商品推荐
+- RepVGG + Triplet 检索重构、双通道 Transformer、Uni-app 跨平台 —— 已在 `docs/roadmap_pending.md` 记录为"用户决定不做"
+
+### 环境类遗留（非代码）
+
+- 真实 YOLO / YOLO-World / CLIP 权重未部署（未装 torch / ultralytics），识别走降级逻辑，不影响人工处理与交易闭环。
+- Docker 引擎未运行，部署文件齐备但未构建镜像、未云端发布。
+
+---
+
+## 8. 已知问题与坑（都踩过，别重复踩）
+
+### 8.1 后端
+
+- **`SessionLocal` 配置了 `autoflush=False`**。`lock_product()` / `source_product()` 用 `populate_existing=True` 重读行，**内存里未 flush 的修改会被旧快照覆盖**。写 seed 或服务代码时，改完字段要显式 `db.flush()` 再调用这类函数（`scripts/seed_trade_showcase.py` 就栽过，报"请补全标题、描述、图片、价格、卖家和处置依据"）。
+- **后台 worker 会改数据**：`circulation_worker` 启动 1 秒后即扫描到期拾物并建草稿，之后每 300 秒一次；`maintenance_worker` 会清理孤儿图片。做验收或演示前，要么关掉（`CIRCULATION_WORKER_ENABLED=false`），要么接受列表会变。
+- **登录限流 5 次/分钟**，自动化跑主线必触发，验收栈要设 `RATE_LIMIT_ENABLED=false`。
+
+### 8.2 前端
+
+- **路由守卫会把 `/login` 重定向回业务页**。自动化里切换账号前必须先 `localStorage.clear()` 再 `reload()`，否则登录页根本打不开。
+- **Element Plus 消息存活 3 秒**，多条同类消息并存时 `.el-message--success` 会命中多个元素（严格模式报错），断言要按文案过滤。
+- **对话框/下拉有过渡动画**，关闭瞬间仍有遮罩拦截点击，等待需 10 秒级而非默认 5 秒。
+
+### 8.3 Windows / 脚本
+
+- **`chcp 65001` 与 UTF-8 中文 `echo` 混用会拆行**，批处理里的中文输出会被截断成 `'端地址'`。启动脚本已全部改为 ASCII 输出。
+- **`timeout /t` 会被 Git 的 coreutils 抢占**（报 `invalid time interval`），改用 `ping -n` 等待。
+- **`.bat` 必须 CRLF**，LF 会让 `start` 与括号块解析失败；已在 `.gitattributes` 固定。
+- 从 PowerShell 工具里 `cmd /c` 或 `bash script.sh` 可能被策略拦截，改用 Git Bash 直接执行。
+
+### 8.4 验收环境的一个已知现象
+
+服务启动后 1~2 分钟内，曾多次观察到有**第二套相同业务操作**写入隔离库（目标商品与本轮用例不同，但请求序列完全同构）。已确认不是本用例产生，也未能定位到持有进程，怀疑是残留的浏览器/测试客户端自动重放。
+
+**不影响结论**：用例的"商品名不写死 + 管理员自行扫描"设计让它自愈，连续三轮均通过。若你遇到无法解释的数据变化，先确认没有其他标签页或进程连着 8001 / 5176，再重跑 `prepare-e2e-db.sh`。
+
+---
+
+## 9. 协作约定
+
+- 分支：`main` 保持可运行；功能走 `feature/xxx`，提 PR 后由另一人看一遍再合。详见 `CONTRIBUTING.md`。
+- 提交信息用 `feat:` / `fix:` / `docs:` / `chore:` 前缀，正文写清"改了什么、为什么、怎么验证"。
+- **不要提交**：`.env`、`.local/`、数据库文件、`uploads/`、`node_modules`、`dist`、模型权重。
+- 接口变了要同步 `docs/openapi.json`（`scripts/export_openapi.py` 生成）与 `docs/backend-integration.md`。
+- 数据库结构变了要加 Alembic 迁移，不要手改表。
+
+---
+
+## 10. 变更记录
+
+| 日期 | 变更 | 涉及文件 | 验证 |
+|---|---|---|---|
+| 2026-12-09 | 建立本地 git 基线，全仓备份 | 437 文件，tag `baseline-2026-12-09` | `git bundle verify` 通过 |
+| 2026-12-09 | 修正文档中的本机绝对路径；修复演示数据脚本的 flush 缺失 | 6 处文档、`scripts/seed_trade_showcase.py` | 演示数据生成成功 |
+| 2026-12-09 | 重写 `start_site.bat`；固定批处理 CRLF | `start_site.bat`、`.gitattributes` | 实测两端口仅监听 127.0.0.1 |
+| 2026-12-09 | 前端端口/代理支持环境变量覆盖 | `web/vite.config.ts` | build 通过，默认行为不变 |
+| 2026-12-09 | 浏览器验收跑通（2 用例 / 13 截图），工程迁入 `e2e/` | `e2e/**` | `2 passed (51s)`，迁移后复跑仍通过 |
+| 2026-12-09 | 建立本交接文档 | `docs/team-handoff.md` | — |

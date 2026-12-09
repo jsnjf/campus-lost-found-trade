@@ -1,0 +1,17 @@
+{
+  "name": "e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "校园失物招领 · 交易主线浏览器验收（Playwright，复用系统 Edge）",
+  "scripts": {
+    "test": "playwright test --workers=1 --reporter=list",
+    "report": "playwright show-report",
+    "db:prepare": "bash ./prepare-e2e-db.sh",
+    "db:reset": "bash ./reset-demo.sh"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

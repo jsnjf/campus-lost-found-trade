@@ -42,6 +42,7 @@ npm.cmd run dev -- --host 127.0.0.1
 
 ## 文档
 
+- [团队交接：当前进度、验收方式与待办](docs/team-handoff.md) ← **接手先读这个**
 - [前端 README](web/readme_frontend.md)
 - [后端入口](README.backend.md) / [接口与部署](docs/backend-integration.md)
 - [Demo 体验](docs/frontend-demo.md)
@@ -53,7 +54,7 @@ npm.cmd run dev -- --host 127.0.0.1
 
 ## 验证与上传范围
 
-此前本地已完成后端回归、真实 MySQL 定向验证、前端类型检查、构建和 HTTP 联调，具体结果见开发记录；浏览器视觉验收和云端部署尚未完成。GitHub CI 结果以 Actions 页面为准。
+此前本地已完成后端回归、真实 MySQL 定向验证、前端类型检查、构建、HTTP 联调，以及交易主线的浏览器自动化验收（`e2e/`，2 条用例）；云端部署与远端推送尚未完成。GitHub CI 结果以 Actions 页面为准。
 
 仓库包含源码、迁移、测试、依赖声明、配置模板和文档，不包含 `.env`、账号密码、数据库、上传图片、模型权重、虚拟环境、`node_modules` 和构建产物。上游论文图、导出样例和旧验收附件也不进入本项目首个提交。
 
