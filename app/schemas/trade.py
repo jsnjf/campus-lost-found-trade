@@ -121,6 +121,10 @@ class OrderOut(BaseModel):
     created_at: datetime
     completed_at: datetime | None
     canceled_at: datetime | None
+    # 来源拾物：IM 会话只能按 found_id / match_id 建，订单页要「联系拾得者」就必须
+    # 拿到它。该字段由订单列表与详情接口填充（需 join products 表），写入类接口
+    # （下单 / 取消 / 完成）返回 null，前端不会用到。
+    source_found_id: int | None = None
 
 
 class OwnershipReviewOut(BaseModel):

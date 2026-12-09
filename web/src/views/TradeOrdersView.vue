@@ -12,6 +12,7 @@
           <div><div class="trade-meta"><span>订单 #{{ order.id }}</span><el-tag>{{ orderLabels[order.status] }}</el-tag><span>{{ order.buyer_id === auth.userId ? '我买到的' : '我负责交付的' }}</span></div>
             <h2>商品 #{{ order.product_id }} <span class="trade-price">¥ {{ order.price }}</span></h2><p class="lf-muted">{{ tradeDate(order.created_at) }} · 买家 #{{ order.buyer_id }} / 交付负责人 #{{ order.seller_id }}</p></div>
           <div class="trade-actions"><el-button @click="detail(order.product_id)">查看物品</el-button>
+            <el-button v-if="order.buyer_id === auth.userId && order.source_found_id" @click="contact(order)">联系拾得者</el-button>
             <el-button v-if="order.status === 'pending'" :disabled="busy" @click="act(order, 'cancel')">取消订单</el-button>
             <el-button v-if="order.status === 'pending' && order.buyer_id === auth.userId" type="primary" :disabled="busy" @click="act(order, 'complete')">确认收到物品</el-button></div>
         </article>
@@ -30,6 +31,9 @@
       <el-empty v-if="!loading && !total && !error" :description="tab === 'orders' ? '还没有订单，去市场看看吧' : '暂无相关记录'" />
     </div>
     <el-pagination v-if="total > 12" v-model:current-page="page" :page-size="12" :total="total" layout="prev, pager, next" @current-change="load" />
+
+    <!-- 联系拾得者：IM 只按 found_id / match_id 建会话，订单页通过 source_found_id 复用拾物会话 -->
+    <ContactDialog v-model="contactVisible" :found-id="contactFoundId" />
   </div>
 </template>
 
@@ -38,6 +42,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { tradeApi, tradeDate, orderLabels, productLabels, reviewLabels, type TradeOrder, type FoundHistory, type OwnershipReview } from '@/api/trade'
+import ContactDialog from '@/views/ContactDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 const router = useRouter()
@@ -50,7 +55,14 @@ const reviews = ref<OwnershipReview[]>([])
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+const contactVisible = ref(false)
+const contactFoundId = ref<number | null>(null)
 function detail(id: number) { void router.push({ path: '/market', query: { product: id } }) }
+/** 只对买家开放：拾物会话的发起方固定记为失主侧，交付负责人自己发起会变成自聊。 */
+function contact(order: TradeOrder) {
+  contactFoundId.value = order.source_found_id ?? null
+  contactVisible.value = true
+}
 async function load() {
   loading.value = true
   error.value = ''

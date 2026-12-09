@@ -57,6 +57,7 @@ import { imApi } from '@/api/im'
 import { useImSession } from '@/composables/useImSession'
 import { useAuthStore } from '@/stores/auth'
 import type { FoundItemOut, LostItemOut, MatchOut } from '@/types'
+import { ApiError } from '@/types'
 
 const props = defineProps<{
   modelValue: boolean
@@ -101,9 +102,13 @@ const gated = computed(() => {
 
 const title = computed(() => {
   const c = counterpart.value
-  const name = c?.category_name || '对方'
-  if (isFoundEntry.value) return `联系对方 · ${name}（拾物 #${props.foundId ?? ''}）`
-  return `联系对方 · ${name}（匹配 #${props.match?.id ?? ''}）`
+  if (isFoundEntry.value) {
+    // 订单页只有 found_id、没有完整的拾物对象，此时用更准确的「拾得者」称谓
+    return c?.category_name
+      ? `联系对方 · ${c.category_name}（拾物 #${props.foundId}）`
+      : `联系拾得者（拾物 #${props.foundId}）`
+  }
+  return `联系对方 · ${c?.category_name || '对方'}（匹配 #${props.match?.id ?? ''}）`
 })
 
 function formatTime(iso: string): string {
@@ -122,6 +127,11 @@ function scrollDown() {
   })
 }
 
+/** 业务错误（ApiError，如对端关闭联系）由响应拦截器统一提示，这里不再叠加一条。 */
+function onInitError(err: unknown) {
+  if (!(err instanceof ApiError)) ElMessage.error('无法创建会话，请稍后重试')
+}
+
 async function init() {
   if (isFoundEntry.value) {
     if (gated.value) return
@@ -129,8 +139,8 @@ async function init() {
       const session = await imApi.createSession({ found_id: props.foundId as number })
       await im.initSession(session.id)
       scrollDown()
-    } catch {
-      ElMessage.error('无法创建会话，请稍后重试')
+    } catch (err) {
+      onInitError(err)
     }
     return
   }
@@ -140,8 +150,8 @@ async function init() {
     const session = await imApi.createSession({ match_id: props.match.id })
     await im.initSession(session.id)
     scrollDown()
-  } catch {
-    ElMessage.error('无法创建会话，请稍后重试')
+  } catch (err) {
+    onInitError(err)
   }
 }
 

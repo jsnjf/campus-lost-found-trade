@@ -149,6 +149,16 @@ test('03 主线：预约 → 取消 → 审核上架 → 流转 → 异议（单
   await expect(row).toContainText('商品 #')
   await shot(page, '03-buyer-orders-pending')
 
+  // ---------- 买家：联系拾得者（P1-5）----------
+  // 订单行只拿到 source_found_id，IM 会话按 found_id 建/复用；这里验证入口能真开会话。
+  await row.getByRole('button', { name: '联系拾得者' }).click()
+  const contact = page.locator('.el-dialog', { hasText: '拾物 #' })
+  await expect(contact).toBeVisible()
+  await expect(contact.locator('.chat-box')).toBeVisible()
+  await shot(page, '03b-buyer-order-contact')
+  await contact.locator('.el-dialog__headerbtn').click()
+  await expect(contact).toBeHidden()
+
   await row.getByRole('button', { name: '取消订单' }).click()
   await confirmBox(page, '确认')
   await expectToast(page, '订单已取消')

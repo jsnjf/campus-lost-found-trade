@@ -40,6 +40,25 @@ def commit_result(db, row, schema):
     return success(data=schema.model_validate(row))
 
 
+def order_page(query, page, page_size):
+    """订单分页，附带 products.source_found_id。
+
+    Order 表本身不存来源拾物，要 join products 才能拿到；而 ``page_result`` 走
+    ``model_validate(row)``，只能喂 ORM 实体，所以这里单独拼一次。
+    """
+    total = query.order_by(None).count()
+    rows = (query.join(Product, Product.id == Order.product_id)
+            .with_entities(Order, Product.source_found_id)
+            .order_by(Order.id.desc())
+            .offset((page - 1) * page_size).limit(page_size).all())
+    items = []
+    for order, found_id in rows:
+        out = OrderOut.model_validate(order)
+        out.source_found_id = found_id
+        items.append(out)
+    return success(data=Page[OrderOut](items=items, total=total, page=page, page_size=page_size))
+
+
 @router.get("/found-items/{item_id}/circulation", response_model=StandardResponse[CirculationOut])
 def found_circulation(item_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     found = db.get(FoundItem, item_id)
@@ -183,13 +202,13 @@ def orders(role: str = Query("all", pattern="^(all|buyer|seller)$"), page: int =
         query = query.filter(Order.seller_id == user.id)
     else:
         query = query.filter(or_(Order.buyer_id == user.id, Order.seller_id == user.id))
-    return page_result(query.order_by(Order.id.desc()), OrderOut, page, page_size)
+    return order_page(query, page, page_size)
 
 
 @router.get("/admin/orders", response_model=StandardResponse[Page[OrderOut]])
 def admin_orders(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                  db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    return page_result(db.query(Order).order_by(Order.id.desc()), OrderOut, page, page_size)
+    return order_page(db.query(Order), page, page_size)
 
 
 @router.get("/orders/{order_id}", response_model=StandardResponse[OrderOut])
@@ -197,7 +216,9 @@ def order_detail(order_id: int, db: Session = Depends(get_db), user: User = Depe
     order = db.get(Order, order_id)
     if order is None or user.id not in {order.buyer_id, order.seller_id}:
         raise NotFoundError("订单不存在")
-    return success(data=OrderOut.model_validate(order))
+    out = OrderOut.model_validate(order)
+    out.source_found_id = db.query(Product.source_found_id).filter(Product.id == order.product_id).scalar()
+    return success(data=out)
 
 
 @router.post("/orders/{order_id}/cancel", response_model=StandardResponse[OrderOut])

@@ -28,6 +28,9 @@ export interface TradeOrder {
   price: string
   status: 'pending' | 'completed' | 'canceled'
   created_at: string
+  // 来源拾物：IM 会话只能按 found_id 建，「联系拾得者」靠它复用拾物会话。
+  // 仅列表 / 详情接口返回，下单与状态流转的响应里为 null。
+  source_found_id?: number | null
 }
 export interface OwnershipReview {
   id: number

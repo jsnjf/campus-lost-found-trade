@@ -109,6 +109,11 @@ def test_full_sale_preserves_provenance(client, db, actors, source):
     assert not {"source_snapshot", "disposal_basis", "review_note"}.intersection(public)
     order = request(client, actors, "POST", "/orders", "buyer", json={"product_id": product_id})
     assert order["price"] == "28.50"
+    # 订单要能溯源回来源拾物：前端「联系拾得者」正是靠它复用拾物会话（IM 只认 found_id）
+    assert request(client, actors, "GET", "/orders", "buyer")["items"][0]["source_found_id"] == source
+    assert request(client, actors, "GET", "/admin/orders")["items"][0]["source_found_id"] == source
+    detail = request(client, actors, "GET", f"/orders/{order['id']}", "buyer")
+    assert detail["source_found_id"] == source
     request(client, actors, "POST", "/orders", "other", expected=409, json={"product_id": product_id})
     request(client, actors, "POST", f"/orders/{order['id']}/complete", "finder", expected=403)
     completed = request(client, actors, "POST", f"/orders/{order['id']}/complete", "buyer")
