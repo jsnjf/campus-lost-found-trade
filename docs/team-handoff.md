@@ -213,6 +213,8 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 
 ## 7. 待完成工作
 
+> **当前排期说明（2026-12-09）**：P0-1（推送远端）与 P0-4（统一两把锁）都依赖 GitHub 可达，暂挂起，不计入当前队列。能立刻推进的是 P0-3（本地门禁）与 P1 各项。
+
 ### P0 · 交接前必须处理
 
 | # | 事项 | 具体位置 | 为什么 |
@@ -220,7 +222,7 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 | P0-1 | **推送 GitHub 并让队友克隆** | 需先把公钥加到 GitHub → Settings → SSH keys；再 `git fetch origin` + `git rebase --empty=drop origin/main` | 目前全部工作在本地，队友拿不到。远端无共同历史，必须 rebase 而非 merge |
 | ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
 | P0-4 | 统一两把锁的核心版本 | `requirements.lock`、`.github/workflows/ci.yml:42` | 轻量锁是 0.166.0 一系、CI 装的全量锁是 0.141.1 一系，同一次提交两边跑的不是同一版本。生成命令需给全量锁加 `--constraint requirements-backend.lock`，但 CLIP 是 git 依赖、当前无法访问 GitHub，须等网络恢复 |
-| P0-3 | **跑完整门禁** | ~~pytest~~（已完成：510 passed / 8 skipped / 132s）；ruff / pip-audit / `evaluation/run_eval.py` 待跑 | 推送前的最后一道自检 |
+| P0-3 | **跑完整门禁（当前第一优先）** | ~~pytest~~（已完成：510 passed / 8 skipped / 132s）；ruff / pip-audit / `evaluation/run_eval.py` 待跑。本机 `.venv` 未装 ruff 与 pip-audit，CI 里是临时装（`ci.yml:43`） | 唯一还空着的验收环节，且不依赖网络。`ACCEPTANCE.md` 红线：pytest 0 failed、主集 F1 ≥ 76 |
 
 ### P1 · 用户能看见的功能缺口
 
@@ -230,7 +232,7 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 | P1-2 | 修自动草稿带着内部命名上架 | `app/services/circulation_service.py:80`（标题固定为「待审核：{分类}」），描述写「图片为演示占位图」 | 管理员审核时若不改标题和图片，市场里就会出现「待审核：书包」配纯色占位块。建议：前端在审核弹窗把标题/图片设为必填并高亮；或后端生成更合理的默认标题 |
 | P1-3 | 草稿图片替换入口 | 后端已有上传接口，前端缺入口；`TradeAdminView.vue` 的编辑草稿弹窗 | 目前只能改标题/描述/价格/卖家/处置依据，不能换图 |
 | P1-4 | 公示期限调整入口 | 后端已有接口；前端无入口 | 拾物认领期默认 90 天，可在发布时配置，但管理员无法事后调整 |
-| P1-5 | 交易联系信息 | 订单页与详情页 | 线下交付需要联系方式，当前只能看到「交付负责人」名称，无法直接联系 |
+| P1-5 | 交易订单页接「联系对方」 | `views/TradeOrdersView.vue`（当前只显示 `买家 #id / 交付负责人 #id`） | **IM 已完整实现**（`api/im.ts` + `views/ContactDialog.vue` + `views/MessagesView.vue` + `composables/useImSession.ts` + `app/routers/im.py` 6 个路由），缺的只是入口。会话以 `found_id` / `match_id` 为键，订单可经 `product.source_found_id` 复用 existing 拾物会话，属低成本项 |
 
 ### P2 · 明确不在本版范围（不要顺手做）
 
