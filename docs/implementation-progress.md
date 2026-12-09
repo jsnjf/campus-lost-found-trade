@@ -139,3 +139,13 @@ Docker 引擎未运行，因此提供了部署文件但未执行镜像构建与�
 **实现**：`OrderOut` 补 `source_found_id`（Order 表不存来源拾物，订单列表与详情接口 join `products` 填充）；`TradeOrdersView.vue` 对买家显示「联系拾得者」，复用 `ContactDialog` 的 `found_id` 路径。只给买家看：拾物会话的发起方固定记为失主侧，交付负责人自己发起会变成自聊。`ContactDialog` 在只有 `found_id`、没有完整拾物对象时（订单页正是这种情况）标题改成「联系拾得者（拾物 #N）」，并修掉重复 toast——响应拦截器已弹过后端的真实原因，`catch` 里不该再补一句「无法创建会话」。
 
 **验收**：`tests/test_circulation.py` 在成交主线上断言订单列表、管理员订单列表、订单详情三处 `source_found_id` 都指回来源拾物；e2e 主线在买家订单页真实点开对话框、断言聊天区渲染（`03b-buyer-order-contact`）后关闭继续取消订单，全量 `3 passed (1.0m)`；门禁 `7/7` 全绿（pytest **523 passed / 8 skipped**，此前文档里的 514 是旧数字，已一并更正）。
+
+## 2026-12-09 远端落地：GitHub 已推送，队友可克隆
+
+**远端实际状态**：`git@github.com:jsnjf/campus-lost-found-trade.git` 原本只有一个初始提交 `40c82b4`，内容与本地根快照 `443e547` 逐文件相同——唯一差别是远端多带了两个误入库的 SQLite 残留（`tests/_mvp_qa_3264.db-wal/-shm`，4.2MB）。
+
+**因此没有走常规 rebase**：两边没有共同祖先，直接 `git rebase origin/main` 会按"双方各自新增"处理几百个文件。改用 `git rebase --onto origin/main 443e547`，把本地根提交之后的 18 个提交整体重接到远端初始提交之上——**零冲突**，一次成功。随后 `git rm --cached` 掉那两个残留文件单独提交，`.gitignore` 里的 `*.db-wal` / `*.db-shm` 早就写了，只是文件先被跟踪、规则管不到已跟踪文件。
+
+**验证方式**：`git diff --quiet backup/pre-push-2026-12-09 HEAD` 确认重接后工作树内容与推送前逐字节一致（只少那两个残留），所以没有重跑门禁；再从远端全新克隆一份，HEAD = `4590f30`、450 个文件、无 `.db-wal`，确认队友拿到的是干净可用的仓库。基线标签 `baseline-2026-12-09` 改指远端初始提交 `40c82b4` 后一并推送（原指向的本地根提交在重接后已不在主线历史上，直接推会额外带一个孤儿快照）。
+
+**遗留**：CI 会在这次推送后首次真正跑起来。它装的是全量 `requirements.lock`（fastapi 0.141.1 一系），而本地验的是 `requirements-backend.lock`（0.166.0 一系），两者 47 个共同依赖里有 29 个版本不同——这正是 P0-4 要解决的问题。若 CI 失败，先看是否为此类版本漂移，别急着改代码。

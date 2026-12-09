@@ -9,11 +9,17 @@
 - FastAPI 后端：期限与保管条件检查、唯一来源草稿、审核、订单、归属异议、来源追溯，统一原账号和 JWT。
 - Vue 3 前端：保留原失物招领页面，新增二手市场、我的交易和转售管理 Demo，调用真实后端。
 - 模型调用链保留，真实 YOLO / YOLO-World / CLIP 权重尚未部署验证。
-- 交易专属聊天、在线支付和商品推荐尚未实现；图片替换、期限调整已有后端接口，尚无前端入口。
+- 交易专属聊天已接通：公示栏、匹配页、订单页都能发起站内联系（订单页复用拾物会话，对端是拾得者）；在线支付和商品推荐尚未实现。
+- 管理员侧已有草稿换图、认领期限延长入口。
 
 ## 首次运行（Windows PowerShell）
 
 建议 Python 3.12、Node.js 22.20.0。先克隆仓库，下面命令从仓库根目录执行：
+
+```powershell
+git clone git@github.com:jsnjf/campus-lost-found-trade.git
+cd campus-lost-found-trade
+```
 
 ```powershell
 python -m venv .venv
@@ -65,7 +71,7 @@ gate.bat -SkipPytest          # 快速档，约 15 秒
 
 ## 验证与上传范围
 
-此前本地已完成后端回归、真实 MySQL 定向验证、前端类型检查、构建、HTTP 联调，以及交易主线的浏览器自动化验收（`e2e/`，3 条用例，含草稿换图与期限入口）；本地门禁已全绿（ruff、pip-audit 0 漏洞、评测主集 F1 78.0%、pytest 523 passed、前端 type-check / 单测 / 构建）。云端部署与远端推送尚未完成。GitHub CI 结果以 Actions 页面为准。
+此前本地已完成后端回归、真实 MySQL 定向验证、前端类型检查、构建、HTTP 联调，以及交易主线的浏览器自动化验收（`e2e/`，3 条用例，含草稿换图与期限入口）；本地门禁已全绿（ruff、pip-audit 0 漏洞、评测主集 F1 78.0%、pytest 523 passed、前端 type-check / 单测 / 构建）。代码已推送到远端 `main`（SSH 可克隆），云端部署尚未完成。GitHub CI 结果以 Actions 页面为准。
 
 仓库包含源码、迁移、测试、依赖声明、配置模板和文档，不包含 `.env`、账号密码、数据库、上传图片、模型权重、虚拟环境、`node_modules` 和构建产物。上游论文图、导出样例和旧验收附件也不进入本项目首个提交。
 

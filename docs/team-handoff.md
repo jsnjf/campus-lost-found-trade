@@ -229,13 +229,13 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 
 ## 7. 待完成工作
 
-> **当前排期说明（2026-12-09）**：P0-2 / P0-3 / P1-1～P1-5 均已完成。**队列只剩 P0-1（推送远端）与 P0-4（统一两把锁）**，两者都依赖 GitHub 可达，需要网络与账号权限就位后再做。
+> **当前排期说明（2026-12-09）**：P0-1 / P0-2 / P0-3 / P1-1～P1-5 均已完成，远端 `main` 已推送、可用 SSH 克隆。**队列只剩 P0-4（统一两把锁）**，它需要能访问 GitHub 才能重新编译锁文件（CLIP 是 git 依赖）。
 
 ### P0 · 交接前必须处理
 
 | # | 事项 | 具体位置 | 为什么 |
 |---|---|---|---|
-| P0-1 | **推送 GitHub 并让队友克隆** | 需先把公钥加到 GitHub → Settings → SSH keys；再 `git fetch origin` + `git rebase --empty=drop origin/main` | 目前全部工作在本地，队友拿不到。远端无共同历史，必须 rebase 而非 merge |
+| ~~P0-1~~ | ~~推送 GitHub 并让队友克隆~~ → **已完成（2026-12-09）** | 远端 `git@github.com:jsnjf/campus-lost-found-trade.git`，`main` = `4590f30`，20 个提交；基线标签 `baseline-2026-12-09` 指向远端初始提交 `40c82b4` | 实际做法：远端原本只有 1 个初始提交，内容与本地根快照一致（只多两个误入库的 SQLite 残留），因此用 `git rebase --onto origin/main 443e547` 把本地 18 个提交整体重接上去，零冲突，再把残留 `git rm --cached` 掉。已用全新克隆验证：450 个文件、无 `.db-wal`。队友用 `git clone git@github.com:jsnjf/campus-lost-found-trade.git` 即可（私有仓库需先在 Settings → Collaborators 邀请） |
 | ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
 | P0-4 | 统一两把锁的核心版本 | `requirements.lock`、`.github/workflows/ci.yml:42` | 轻量锁是 0.166.0 一系、CI 装的全量锁是 0.141.1 一系，同一次提交两边跑的不是同一版本。生成命令需给全量锁加 `--constraint requirements-backend.lock`，但 CLIP 是 git 依赖、当前无法访问 GitHub，须等网络恢复 |
 | ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 523 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
@@ -325,3 +325,4 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | 2026-12-09 | 默认标题去内部前缀（P1-2）：新增 `draft_title()` | `app/services/circulation_service.py`、`tests/test_circulation.py`、`e2e/prepare-e2e-db.sh`（注释） | 6 组参数化用例 + 市场侧断言；`test_circulation.py` 36 passed |
 | 2026-12-09 | 公示期限调整入口（P1-4）：新增「到期待转售拾物」标签页 + 延长弹窗 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`e2e/specs/trade-flow.spec.ts` | 新增只读 e2e 用例；全量 `3 passed (59.5s)`；原因码补中文映射 |
 | 2026-12-09 | 订单页接「联系拾得者」（P1-5，方案 A）：`OrderOut` 补 `source_found_id` | `app/schemas/trade.py`、`app/routers/trade.py`、`web/src/api/trade.ts`、`web/src/views/TradeOrdersView.vue`、`web/src/views/ContactDialog.vue`、`tests/test_circulation.py`、`e2e/specs/trade-flow.spec.ts` | 三处接口断言 `source_found_id` 指回来源拾物；e2e 真实开对话框 `3 passed (1.0m)`；门禁 7/7，pytest 523 passed |
+| 2026-12-09 | 推送到 GitHub（P0-1）：`rebase --onto origin/main 443e547` 重接 18 个提交 | 远端 `main` = `4590f30`；清理 `tests/_mvp_qa_3264.db-wal/-shm`；`baseline-2026-12-09` 改指 `40c82b4` 后推送 | `ssh -T` 认证通过；全新克隆验证 450 文件、无 `.db-wal`；`git status -sb` 与远端一致 |
