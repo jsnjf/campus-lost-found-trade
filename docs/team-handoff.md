@@ -229,7 +229,7 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 
 ## 7. 待完成工作
 
-> **当前排期说明（2026-12-09）**：P0-1（推送远端）与 P0-4（统一两把锁）都依赖 GitHub 可达，暂挂起，不计入当前队列。能立刻推进的是 P0-3（本地门禁）与 P1 各项。
+> **当前排期说明（2026-12-09）**：P0-1（推送远端）与 P0-4（统一两把锁）都依赖 GitHub 可达，暂挂起，不计入当前队列。P0-2 / P0-3 / P1-1 / P1-2 / P1-3 均已完成；当前队列只剩 **P1-4（公示期限调整入口）** 与 **P1-5（订单页接「联系对方」）**，两者都是"后端接口已有、前端缺入口"，不依赖网络。
 
 ### P0 · 交接前必须处理
 
@@ -245,8 +245,8 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | # | 事项 | 具体位置 | 说明 |
 |---|---|---|---|
 | ~~P1-1~~ | ~~修「全部商品」筛选框显示英文 `Select`~~ → **已完成（2026-12-09）** | `TradeAdminView.vue`：`value=""` 改为哨兵值 `'all'`，查询层再转回空串；`App.vue`：加 `ElConfigProvider :locale="zhCn"` | 空串 value 会让 el-select 回退到 placeholder。顺带补全中文语言包——分页器、日期控件此前也是英文。回归守卫：`e2e/specs/trade-flow.spec.ts` 断言筛选后必须显示「全部商品」 |
-| P1-2 | 修自动草稿带着内部命名上架 | `app/services/circulation_service.py:80`（标题固定为「待审核：{分类}」），描述写「图片为演示占位图」 | 管理员审核时若不改标题和图片，市场里就会出现「待审核：书包」配纯色占位块。建议：前端在审核弹窗把标题/图片设为必填并高亮；或后端生成更合理的默认标题 |
-| P1-3 | 草稿图片替换入口 | 后端已有上传接口，前端缺入口；`TradeAdminView.vue` 的编辑草稿弹窗 | 目前只能改标题/描述/价格/卖家/处置依据，不能换图 |
+| ~~P1-2~~ | ~~修自动草稿带着内部命名上架~~ → **已完成（2026-12-09）** | `circulation_service.py` 新增 `draft_title()`：标题不再写死「待审核：{分类}」，改为取拾物描述首句（去 `【…】` 标注，4–24 字），否则退回分类名 | 旧的固定前缀在管理员不改标题时会原样出现在市场。描述里「图片为演示占位图」的问题随 P1-3 换图入口一并解决（管理员现在能换图）。回归守卫：`tests/test_circulation.py` 6 组参数化用例 + 市场侧断言不含「待审核」 |
+| ~~P1-3~~ | ~~草稿图片替换入口~~ → **已完成（2026-12-09）** | 后端接口 `POST /admin/products/{id}/images` 早已存在，前端补入口：`TradeAdminView.vue` 草稿弹窗内 `el-upload` + 「上传并替换」 | 后端是**整组替换**而非追加，所以一次提交选中的 1–9 张。`tradeApi.uploadDraftImages` 走 FormData。回归守卫：`tests/test_circulation.py` 覆盖替换/超 9 张/非管理员/已上架四条，e2e 主线真实上传一张图并断言 toast |
 | P1-4 | 公示期限调整入口 | 后端已有接口；前端无入口 | 拾物认领期默认 90 天，可在发布时配置，但管理员无法事后调整 |
 | P1-5 | 交易订单页接「联系对方」 | `views/TradeOrdersView.vue`（当前只显示 `买家 #id / 交付负责人 #id`） | **IM 已完整实现**（`api/im.ts` + `views/ContactDialog.vue` + `views/MessagesView.vue` + `composables/useImSession.ts` + `app/routers/im.py` 6 个路由），缺的只是入口。会话以 `found_id` / `match_id` 为键，订单可经 `product.source_found_id` 复用 existing 拾物会话，属低成本项 |
 
@@ -321,3 +321,5 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | 2026-12-09 | 门禁固化：`gate.bat` + `scripts/gate.ps1` + 钉版本的 `requirements-dev.txt` | 上述三文件、`.gitattributes`（`*.ps1` CRLF） | 全量跑通：ruff / audit 0 漏洞 / F1 78.0% / 514 passed / 前端 8 passed |
 | 2026-12-09 | 修 Pillow 42 个已知漏洞（12.3.0 → 13.0.0），并修其引发的 EXIF 静默失效 | `requirements*.txt`、两个 lock、`app/utils/exif.py` | 手工构造带 GPS 的 EXIF 样本验证通过；pytest 514 passed |
 | 2026-12-09 | 修「全部商品」筛选框英文 `Select`，补全 Element Plus 中文 locale | `web/src/App.vue`、`web/src/views/TradeAdminView.vue`、`e2e/specs/trade-flow.spec.ts` | type-check 0 错误；build 通过；e2e 加回归断言 |
+| 2026-12-09 | 草稿换图入口（P1-3）：弹窗内 `el-upload` + 「上传并替换」 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`web/src/trade.css`、`e2e/specs/trade-flow.spec.ts` | 后端 4 组新断言全绿；e2e 真实上传一张 PNG 后照常上架，`2 passed (52.5s)` |
+| 2026-12-09 | 默认标题去内部前缀（P1-2）：新增 `draft_title()` | `app/services/circulation_service.py`、`tests/test_circulation.py`、`e2e/prepare-e2e-db.sh`（注释） | 6 组参数化用例 + 市场侧断言；`test_circulation.py` 36 passed |
