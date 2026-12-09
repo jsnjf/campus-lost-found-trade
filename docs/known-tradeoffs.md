@@ -63,8 +63,9 @@
 ## E. 工程
 
 ### E1. requirements.txt 用范围版本而非全量 lock
-- **现状**：`>=x,<y` 风格 + CLIP 锁 commit；未提交 pip freeze 的 constraints 文件。
-- **修法**：`pip-compile` 生成 constraints.txt，CI 双装校验。
+- **现状**：`>=x,<y` 风格 + CLIP 锁 commit。轻量链已收口：`requirements-backend.lock`（pip-compile 生成，53 包，含 `# via` 溯源）已入库，README、`start_site.bat`、`Dockerfile.backend` 统一装锁，源文件仅作升级入口。
+- **遗留**：全量链仍只有 `requirements.lock`（2026-09 生成，fastapi 0.141 一系），与轻量锁的 0.166 一系不一致，而 CI 装的是全量锁。因 CLIP 为 git 依赖、需访问 GitHub，当前网络无法重新解析。
+- **修法**：网络恢复后执行 `pip-compile --allow-unsafe --constraint requirements-backend.lock requirements.txt -o requirements.lock`，让两条链的核心包版本对齐，再复跑全量 pytest。
 
 ### E2. docs/prd 为历史快照，与 v16 代码存在措辞漂移
 - **现状**：v3–v10 的 PRD 保留为设计档案（注明"历史"），不随代码回改；现行口径以 CHANGELOG 与本目录文档为准。

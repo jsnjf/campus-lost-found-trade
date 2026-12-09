@@ -30,7 +30,13 @@
 
 本机工具链：Node 22.22.2 / npm 10.9.7。
 
-> 注意：`requirements-backend.txt` 只写了下界（`fastapi>=0.110,<1.0`），而 `requirements.lock` 记录的是 fastapi 0.141.1 / SQLAlchemy 2.1.0。两者与实际安装不一致，见待办 P0-2。
+> **依赖分两条链，装哪个取决于你要不要跑视觉模型：**
+> - **轻量（默认，前端联调 / 日常后端开发）** → 装 `requirements-backend.lock`，53 个包，不含 torch。
+> - **全量（需要真实 YOLO / CLIP 识别）** → 装 `requirements.lock`，含 torch 2.14 / ultralytics / CLIP。
+>
+> 两个 `.txt` 都只是范围约束的**源文件，不要直接装**。改依赖后必须重新 `pip-compile` 生成对应 lock，命令写在文件头部注释里。
+>
+> 已知偏差：全量 `requirements.lock` 生成于 2026-09，核心包（fastapi 0.141.1 / SQLAlchemy 2.1.0）比轻量锁（0.166.0 / 2.1.10）旧。因为 CLIP 走 git 依赖、需要访问 GitHub，当前网络下无法重新解析，暂列为待办。
 
 ---
 
@@ -40,7 +46,7 @@
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements-backend.txt
+.venv\Scripts\python.exe -m pip install -r requirements-backend.lock
 $env:DEBUG = 'true'; $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/run_backend.py --prepare-only   # 生成 .env + 随机 JWT 密钥 + 迁移
 .venv\Scripts\python.exe scripts/seed_trade_demo.py              # 演示账号 → .local/trade-demo-accounts.json
@@ -147,6 +153,7 @@ web/src/
 - 本地 git 仓库已建立，`main` 上 5 次提交；`baseline-2026-12-09` 标签固定改造成起点。
 - 全仓 bundle 备份两份（`E:\CodexWork\backups\`、`D:\CodexWorkBackups\`），含还原说明。
 - `.gitattributes` 固定 `*.bat` / `*.cmd` 为 CRLF（否则 `start` 与括号块会解析失败）。
+- 轻量依赖已锁定：`requirements-backend.lock`（pip-compile 生成，53 包，`# via` 溯源）。源文件仍是 `requirements-backend.txt`，改依赖后须重新生成锁，命令在文件头部。
 - 文档路径不再写死本机绝对路径，统一"从仓库根目录执行 / `Set-Location web`"。
 
 ---
@@ -211,8 +218,9 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 | # | 事项 | 具体位置 | 为什么 |
 |---|---|---|---|
 | P0-1 | **推送 GitHub 并让队友克隆** | 需先把公钥加到 GitHub → Settings → SSH keys；再 `git fetch origin` + `git rebase --empty=drop origin/main` | 目前全部工作在本地，队友拿不到。远端无共同历史，必须 rebase 而非 merge |
-| P0-2 | **锁后端依赖版本** | `requirements-backend.txt` 与 `requirements.lock` 不一致（fastapi 0.141 vs 实装 0.166，SQLAlchemy 2.1.0 vs 2.1.10） | 队友装出来的后端和你的不一样，出问题无法复现 |
-| P0-3 | **跑一次完整门禁** | pytest / ruff / pip-audit / `evaluation/run_eval.py` | 推送前的最后一道自检，目前只在本地零散跑过 |
+| ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
+| P0-4 | 统一两把锁的核心版本 | `requirements.lock`、`.github/workflows/ci.yml:42` | 轻量锁是 0.166.0 一系、CI 装的全量锁是 0.141.1 一系，同一次提交两边跑的不是同一版本。生成命令需给全量锁加 `--constraint requirements-backend.lock`，但 CLIP 是 git 依赖、当前无法访问 GitHub，须等网络恢复 |
+| P0-3 | **跑完整门禁** | ~~pytest~~（已完成：510 passed / 8 skipped / 132s）；ruff / pip-audit / `evaluation/run_eval.py` 待跑 | 推送前的最后一道自检 |
 
 ### P1 · 用户能看见的功能缺口
 
@@ -287,3 +295,4 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 | 2026-12-09 | 前端端口/代理支持环境变量覆盖 | `web/vite.config.ts` | build 通过，默认行为不变 |
 | 2026-12-09 | 浏览器验收跑通（2 用例 / 13 截图），工程迁入 `e2e/` | `e2e/**` | `2 passed (51s)`，迁移后复跑仍通过 |
 | 2026-12-09 | 建立本交接文档 | `docs/team-handoff.md` | — |
+| 2026-12-09 | 锁定轻量后端依赖，四条安装路径改为装锁 | `requirements-backend.lock`（新增）、`requirements-backend.txt`、`README.md`、`start_site.bat`、`Dockerfile.backend`、`docs/backend-integration.md` | 逐包比对 0 差异；`--ignore-installed` 从零解析通过；全量 pytest **510 passed, 8 skipped, 132s** |

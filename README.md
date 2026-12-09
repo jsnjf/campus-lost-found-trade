@@ -17,7 +17,7 @@
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements-backend.txt
+.venv\Scripts\python.exe -m pip install -r requirements-backend.lock
 $env:DEBUG = 'true'
 $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/run_backend.py --prepare-only
@@ -25,6 +25,8 @@ $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe scripts/seed_trade_showcase.py
 .venv\Scripts\python.exe scripts/run_backend.py --port 8000
 ```
+
+安装用 `requirements-backend.lock`（pip-compile 生成的精确版本，53 个包），不要直接用 `requirements-backend.txt`——后者只是范围约束，装出来会随发布时间漂移。两者关系与再生成命令见 `requirements-backend.txt` 头部注释。
 
 启动器首次生成本机 `.env` 和随机 JWT 密钥并迁移数据库。演示账号密码保存在 `.local/trade-demo-accounts.json`，每个人独立生成，不随仓库共享。本地演示使用 SQLite，正式 MySQL 配置见后端文档。
 

@@ -8,7 +8,17 @@ set "PYTHON=.venv\Scripts\python.exe"
 
 if not exist "%PYTHON%" (
   echo [ERROR] .venv not found at %~dp0.venv\Scripts\python.exe
-  echo         Run: python -m venv .venv  then install requirements-backend.txt
+  echo         Run: python -m venv .venv
+  echo         Then: .venv\Scripts\python.exe -m pip install -r requirements-backend.lock
+  pause
+  exit /b 1
+)
+
+rem 依赖未安装时直接给出可复制的安装命令，避免落到后面看不懂的 ImportError
+"%PYTHON%" -c "import fastapi" >nul 2>&1
+if errorlevel 1 (
+  echo [ERROR] Backend dependencies are not installed in .venv
+  echo         Run: .venv\Scripts\python.exe -m pip install -r requirements-backend.lock
   pause
   exit /b 1
 )

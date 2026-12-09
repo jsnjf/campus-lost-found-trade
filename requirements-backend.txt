@@ -1,3 +1,13 @@
+# 后端轻量依赖（Python 3.12 / FastAPI）——不装 torch / ultralytics / CLIP，供前端联调与日常开发。
+#
+# 【本文件是源文件，不是安装入口】
+#   装环境请用：  pip install -r requirements-backend.lock    ← 精确版本，53 个包
+#   本文件只写范围约束，由 pip-compile 解析成 lock。改完本文件必须重新生成 lock，否则队友装的还是旧版本：
+#       pip install pip-tools
+#       pip-compile --allow-unsafe -o requirements-backend.lock requirements-backend.txt
+#   生成后检查 lock 头部是否被写入本机镜像源行（--index-url）；那属于本机加速配置，
+#   不属于构建事实源，CI 使用官方 PyPI。
+#   全量依赖（含视觉模型）另见 requirements.txt → requirements.lock，两条链互不影响。
 fastapi>=0.110,<1.0
 uvicorn[standard]>=0.27,<1.0
 SQLAlchemy>=2.0,<3.0

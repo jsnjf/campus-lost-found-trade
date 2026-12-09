@@ -28,7 +28,7 @@ $env:PYTHONUTF8 = '1'
 
 系统环境存在 `DEBUG=release` 时会覆盖 `.env` 的布尔配置，因此上述命令显式指定 `DEBUG=true`。正式部署使用 `DEBUG=false`。
 
-其他机器安装轻量环境：创建 Python 3.12 虚拟环境后，`python -m pip install -r requirements-backend.txt`。该依赖文件不安装 torch、ultralytics 或模型权重；无模型时原识别服务降级，人工分类和交易流程仍可用。
+其他机器安装轻量环境：创建 Python 3.12 虚拟环境后，`python -m pip install -r requirements-backend.lock`（精确版本）。`requirements-backend.txt` 是范围约束的源文件，仅在升级依赖时修改，装环境不要直接用它。该依赖集合不安装 torch、ultralytics 或模型权重；无模型时原识别服务降级，人工分类和交易流程仍可用。
 
 ## 3. 演示与管理员账号
 
