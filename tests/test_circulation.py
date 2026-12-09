@@ -11,7 +11,7 @@ from app.core.security import create_access_token
 from app.models import FoundItem, LostItem, MatchRecord, User
 from app.models.trade import Order, Product, utcnow
 from app.services.circulation_guard import ensure_claim_lane
-from app.services.circulation_service import CirculationService, scan_due_items
+from app.services.circulation_service import CirculationService, draft_title, scan_due_items
 from app.services.cleanup import CleanupService
 from app.services.maintenance_worker import _referenced_filenames
 from conftest import API, PNG, auth_header
@@ -57,6 +57,27 @@ def draft(db, source):
     assert not reasons
     db.commit()
     return product.id
+
+
+@pytest.mark.parametrize("description, category, expected", [
+    ("黑色雨伞，伞柄刻有姓名缩写", "雨伞", "黑色雨伞，伞柄刻有姓名缩写"),
+    ("蓝色书包 【虚构演示物品，图片为示意插图】", "书包", "蓝色书包"),
+    ("第一句足够了。第二句不该进标题", "水杯", "第一句足够了"),
+    ("伞", "雨伞", "雨伞"),
+    ("", "雨伞", "雨伞"),
+    ("长" * 41, "雨伞", "雨伞"),
+])
+def test_draft_title_derives_from_description_without_internal_prefix(description, category, expected):
+    """草稿标题默认值：用描述首句，退化用分类名，绝不出现"待审核："内部前缀。"""
+    found = FoundItem(finder_id=1, category_name=category, description=description, keep_status=0)
+    title = draft_title(found)
+    assert title == expected
+    assert not title.startswith("待审核")
+
+
+def test_draft_title_never_leaks_to_market(client, db, actors, source):
+    product = db.get(Product, draft(db, source))
+    assert product.title and "待审核" not in product.title
 
 
 def listed(client, db, actors, source):
@@ -142,6 +163,44 @@ def test_scan_is_idempotent_and_draft_private(client, db, actors, source):
 def test_price_validation(client, db, actors, source, price):
     product_id = draft(db, source)
     request(client, actors, "PATCH", f"/admin/products/{product_id}/draft", expected=422, json={"price": price})
+
+
+def replace_images(client, actors, product_id, count=1, actor="admin", expected=200):
+    files = [("images", (f"shot{index}.png", PNG, "image/png")) for index in range(count)]
+    response = client.post(f"{API}/admin/products/{product_id}/images",
+                           headers=actors[actor]["headers"], files=files)
+    assert response.status_code == expected, response.text
+    return response.json().get("data")
+
+
+def test_admin_replaces_draft_images_as_a_group(client, db, actors, source):
+    """换图接口的契约（前端「上传并替换」直接调它）：multipart 字段名 images，整组替换。"""
+    product_id = draft(db, source)
+    data = replace_images(client, actors, product_id, count=3)
+    assert len(data["image_paths"]) == 3
+    # AdminProductOut 里的 images 带签名参数，image_paths 是裸路径，比较时去掉 query
+    assert [image.split("?")[0] for image in data["product"]["images"]] == data["image_paths"]
+    # 再传 1 张：是替换而非追加
+    db.expire_all()
+    assert db.get(Product, product_id).images == data["image_paths"]
+    again = replace_images(client, actors, product_id, count=1)
+    assert len(again["image_paths"]) == 1
+
+
+def test_replace_images_guards(client, db, actors, source):
+    product_id = draft(db, source)
+    # 1~9 张之外直接拒绝
+    replace_images(client, actors, product_id, count=10, expected=422)
+    # 非管理员不可调用
+    replace_images(client, actors, product_id, count=1, actor="buyer", expected=403)
+    # 已上架商品不允许换图
+    request(client, actors, "PATCH", f"/admin/products/{product_id}/draft", json={
+        "title": "蓝色书包", "description": "已核实可公开的商品描述", "price": "28.50",
+        "seller_id": actors["finder"]["id"], "disposal_basis": "测试处置依据及授权记录",
+    })
+    request(client, actors, "POST", f"/admin/products/{product_id}/approve",
+            json={"custody_confirmed": True, "public_content_confirmed": True})
+    replace_images(client, actors, product_id, count=1, expected=409)
 
 
 def test_cancel_and_self_purchase(client, db, actors, source):

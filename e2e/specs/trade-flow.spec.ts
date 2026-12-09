@@ -20,6 +20,12 @@ const ACCOUNT_FILE = process.env.E2E_ACCOUNT_FILE || path.join(ROOT, '.local/tra
 type Account = { student_no: string; password: string; role: string }
 const accounts: Account[] = JSON.parse(fs.readFileSync(ACCOUNT_FILE, 'utf8')).accounts
 
+/** 8x8 纯色 PNG：草稿换图只要求后端能通过魔数校验，不需要真实照片。 */
+const PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGOUqzjBgA0wYRUdtBIAFSEBbljO5/4AAAAASUVORK5CYII=',
+  'base64',
+)
+
 function credential(role: 'buyer' | 'admin' | 'finder') {
   const hit = accounts.find((a) => a.role === role)
   if (!hit) throw new Error(`账号文件缺少角色：${role}`)
@@ -143,6 +149,19 @@ test('02 主线：预约 → 取消 → 审核上架 → 流转 → 异议（单
   await expect(dialog).toContainText('编辑交易草稿')
   await expect(dialog).toContainText('来源拾物 #')
   await shot(page, '06-admin-draft-dialog')
+
+  // 换图入口：草稿才显示。后端是整组替换（不是追加），所以一次提交选中的全部图片。
+  const uploadButton = dialog.getByRole('button', { name: '上传并替换' })
+  await expect(uploadButton).toBeDisabled()
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: 'replaced.png',
+    mimeType: 'image/png',
+    buffer: PIXEL_PNG,
+  })
+  await expect(uploadButton).toBeEnabled()
+  await uploadButton.click()
+  await expectToast(page, '图片已替换')
+  await shot(page, '06b-admin-draft-images-replaced')
 
   await page.getByPlaceholder('例如 25.00').fill('19.90')
   await page

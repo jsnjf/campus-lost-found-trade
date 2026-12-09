@@ -74,6 +74,13 @@ export const tradeApi = {
   adminProduct: (id: number) => apiGet<AdminProduct>(`/admin/products/${id}`),
   saveDraft: async (id: number, data: DraftInput): Promise<AdminProduct> =>
     await http.patch(`/admin/products/${id}/draft`, data) as unknown as AdminProduct,
+  // 草稿换图：后端是整组替换（不是追加），所以必须一次把选中的图全部提交。
+  // 传 FormData 时 axios 会自动带 multipart boundary，见 request.ts 的请求拦截。
+  uploadDraftImages: (id: number, files: File[]) => {
+    const form = new FormData()
+    files.forEach((file) => form.append('images', file))
+    return apiPost<{ image_paths: string[]; product: AdminProduct }>(`/admin/products/${id}/images`, form)
+  },
   approve: (id: number) => apiPost<AdminProduct>(`/admin/products/${id}/approve`, {
     custody_confirmed: true, public_content_confirmed: true,
   }),

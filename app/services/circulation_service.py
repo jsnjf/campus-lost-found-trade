@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -17,6 +18,21 @@ from app.models.user import User
 from app.schemas.common import FoundItemStatus, KeepStatus, MatchStatus
 from app.services.audit_service import write_audit
 from app.services.circulation_guard import conflict, lock_found, source_product
+
+
+def draft_title(found: FoundItem) -> str:
+    """草稿标题的默认值。
+
+    旧实现固定写 `f"待审核：{分类}"`：管理员审核时若不改标题，这个内部命名会原样
+    出现在二手市场（"待审核：书包"）。改为取拾物描述的首句——它是拾得者自己写的、
+    对外信息量最大的一句；首句过短、过长或为空时退回分类名（标题太长读起来像正文，
+    上限取 24 字）。最终仍由管理员在审核环节确认。
+    """
+    desc = re.sub(r"【[^】]*】", "", (found.description or "").strip()).strip()
+    head = re.split(r"[。；;！!？?\n]", desc)[0].strip().rstrip("，,、")
+    if 4 <= len(head) <= 24:
+        return head[:100]
+    return (found.category_name or "拾获物品")[:100]
 
 
 class CirculationService:
@@ -77,7 +93,7 @@ class CirculationService:
             return None, check["reasons"]
         product = Product(
             source_found_id=found.id,
-            title=f"待审核：{found.category_name}"[:100],
+            title=draft_title(found),
             description=found.description or "",
             category=found.category_name,
             images=list(found.images or []),

@@ -27,6 +27,17 @@
         <div class="trade-source"><strong>来源拾物 #{{ selected.source_found_id }}</strong><br>公示开始：{{ tradeDate(selected.source_snapshot.publicized_at) }}<br>认领截止：{{ tradeDate(selected.source_snapshot.claim_deadline_at) }}<br>拾得者：用户 #{{ selected.source_snapshot.finder_id }}<br>原始描述：{{ selected.source_snapshot.description || '未填写' }}</div>
         <div class="trade-preview"><el-image v-for="image in selected.images" :key="image" :src="fullImageUrl(image)" :preview-src-list="selected.images.map(fullImageUrl)" fit="cover" /></div>
         <el-form ref="formRef" :model="form" :rules="rules" label-position="top" :disabled="selected.status !== 'draft' || busy">
+          <el-form-item v-if="selected.status === 'draft'" label="商品图片">
+            <div class="trade-upload">
+              <el-upload v-model:file-list="draftFiles" class="trade-upload-picker" multiple :auto-upload="false" :limit="9" accept="image/*" list-type="picture-card" :on-exceed="onExceedImages">
+                <span class="trade-upload-plus">+</span>
+              </el-upload>
+              <div class="trade-upload-side">
+                <el-button :loading="uploading" :disabled="!draftFiles.length || busy" @click="replaceImages">上传并替换</el-button>
+                <p class="lf-muted">当前 {{ selected.images.length }} 张。选好新图后整组替换（1–9 张，不支持追加）；提交前请确认是实物照片。</p>
+              </div>
+            </div>
+          </el-form-item>
           <el-form-item label="商品标题" prop="title"><el-input v-model="form.title" maxlength="100" /></el-form-item>
           <el-form-item label="对外商品描述" prop="description"><el-input v-model="form.description" type="textarea" :rows="3" maxlength="5000" /></el-form-item>
           <div class="trade-form-grid"><el-form-item label="售价（元）" prop="price"><el-input v-model="form.price" placeholder="例如 25.00" inputmode="decimal" /></el-form-item>
@@ -47,7 +58,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRawFile, type UploadUserFile } from 'element-plus'
 import { tradeApi, productLabels, reviewLabels, tradeDate, type AdminProduct, type OwnershipReview } from '@/api/trade'
 import { fullImageUrl } from '@/api/request'
 import { adminApi } from '@/api/admin'
@@ -71,6 +82,8 @@ const busy = ref(false)
 const error = ref('')
 const custody = ref(false)
 const publicContent = ref(false)
+const draftFiles = ref<UploadUserFile[]>([])
+const uploading = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive({ title: '', description: '', price: '', seller_id: undefined as number | undefined, disposal_basis: '' })
 const rules: FormRules = {
@@ -102,6 +115,7 @@ async function edit(id: number) {
     const product = selected.value
     Object.assign(form, { title: product.title, description: product.description, price: product.price || '', seller_id: product.seller_id ?? product.source_snapshot.finder_id, disposal_basis: product.disposal_basis })
     custody.value = publicContent.value = false
+    draftFiles.value = []
     editing.value = true
   } catch { await load() }
 }
@@ -120,6 +134,22 @@ async function save(approve: boolean) {
     await load()
   } catch { await load() }
   finally { busy.value = false }
+}
+function onExceedImages() { ElMessage.warning('最多 9 张图片，请先移除多余的再选。') }
+// 后端是整组替换，所以这里把当前选择的全部图片一次性提交，成功后清空待选列表。
+async function replaceImages() {
+  if (!selected.value || !draftFiles.value.length) return
+  const files = draftFiles.value.map(file => file.raw).filter((file): file is UploadRawFile => !!file)
+  if (!files.length) return
+  uploading.value = true
+  try {
+    const result = await tradeApi.uploadDraftImages(selected.value.id, files)
+    selected.value = result.product
+    draftFiles.value = []
+    ElMessage.success('图片已替换，确认无误后再点「保存并审核上架」')
+    await load()
+  } catch { await load() }
+  finally { uploading.value = false }
 }
 async function askReason(title: string): Promise<string | null> {
   try { const result = await ElMessageBox.prompt('请填写具体核实结果或操作原因。', title, { inputType: 'textarea', inputValidator: value => !!value?.trim() || '请填写原因', confirmButtonText: '确认', cancelButtonText: '取消' }); return result.value.trim() }

@@ -3,7 +3,7 @@
 #
 # 为什么要独立库：
 #   1) 后端 CirculationWorker 在启动 1 秒后就会扫描"到期拾物"并自动创建
-#      「待审核：{分类}」草稿（app/services/circulation_service.py:80），
+#      「待审核」草稿（app/services/circulation_service.py 的 create_draft），
 #      共享库时"待审核"列表会在跑测过程中凭空变化，断言必然漂移；
 #   2) 人工在 Edge 里点演示站点会真实下单/审核，与自动化抢同一件商品。
 # 因此验收栈固定为：后端 8001 + 前端 5176 + dev.e2e.db + 关闭后台 worker 与限流。

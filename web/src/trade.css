@@ -35,6 +35,13 @@
 .trade-preview .el-image { width: 90px; height: 75px; border-radius: 6px; }
 .trade-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .trade-form-grid .el-input-number { width: 100%; }
+/* 草稿换图：左侧选图（picture-card），右侧说明与提交按钮，窄屏改为上下排布 */
+.trade-upload { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+.trade-upload-side { flex: 1 1 220px; min-width: 200px; }
+.trade-upload-side p { margin: 10px 0 0; font-size: 12px; line-height: 1.6; }
+.trade-upload-plus { font-size: 22px; line-height: 1; color: var(--lf-text-sub); }
+.trade-upload-picker .el-upload--picture-card,
+.trade-upload-picker .el-upload-list__item { width: 78px; height: 78px; }
 .trade-confirmations { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .trade-confirmations .el-checkbox { white-space: normal; height: auto; line-height: 1.6; }
 .trade-confirmations .el-checkbox__label { white-space: normal; }
