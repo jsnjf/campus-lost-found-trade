@@ -7,7 +7,7 @@
 
 ## 1. 一句话现状
 
-前端页面已经能跑通完整交易主线（拾物 → 到期草稿 → 审核上架 → 预约 → 取消/成交 → 归属异议），并由浏览器自动化真实点击验收过；**还缺三个前端入口（图片替换、期限调整、交易联系）和两个已定位的 UI 缺陷**，后端模型识别仍处降级状态。
+前端页面已经能跑通完整交易主线（拾物 → 到期草稿 → 审核上架 → 预约 → 取消/成交 → 归属异议），并由浏览器自动化真实点击验收过；**此前缺的三个前端入口（草稿换图、认领期限调整、订单页联系拾得者）已补齐，两个 UI 缺陷（筛选框英文、草稿标题外泄内部命名）已修**，代码已推送到 GitHub `main`。后端模型识别仍处降级状态。
 
 ---
 
@@ -41,6 +41,49 @@
 ---
 
 ## 3. 五分钟跑起来
+
+### 3.0 先把代码拿到本地
+
+仓库：`git@github.com:jsnjf/campus-lost-found-trade.git`（私有，走 SSH）。
+
+**一次性准备**（每台机器只做一次；`~/.ssh` 下已有 `id_*.pub` 的跳过生成，直接复制已有的。生成时口令两次直接回车留空，否则每次用密钥都要输密码）：
+
+```powershell
+ssh-keygen -t ed25519 -C "你的名字@你的机器" -f $env:USERPROFILE\.ssh\id_ed25519_github_campus
+Get-Content $env:USERPROFILE\.ssh\id_ed25519_github_campus.pub | Set-Clipboard
+```
+
+把剪贴板内容（`ssh-ed25519 AAAA...` 开头的一整行）贴到 GitHub → Settings → SSH and GPG keys → New SSH key，Title 随便写。然后验证：
+
+```powershell
+ssh -T git@github.com   # 期望：Hi <用户名>! You've successfully authenticated...
+```
+
+**克隆与日常同步**：
+
+```powershell
+git clone git@github.com:jsnjf/campus-lost-found-trade.git
+cd campus-lost-found-trade
+git config user.name  "你的名字"
+git config user.email "你的邮箱"
+git log --oneline -3      # 能列出提交即成功
+```
+
+- 目录名是 `campus-lost-found-trade`（**不带 `-main`**），本手册所有相对路径都以它为根。
+- 唯一长期分支是 `main`，直接在上面开发；要开临时分支请自己收尾合回，别把半成品留在远端。
+- 每次开工先 `git pull --rebase`，提交前再拉一次，避免无谓的合并提交。
+- 不该进版本库的：`dev.db` / `*.db-wal` / `.local/` / `.env`。`.gitignore` 已覆盖，**不要 `git add -f` 绕过**（远端初始提交就误带过 4MB 的 `_mvp_qa_*.db-wal`，已清理）。
+
+**拉不下来时按现象对号**：
+
+| 现象 | 原因与处理 |
+|---|---|
+| `Permission denied (publickey)` | 公钥没加到 GitHub，或用了别的密钥。`ssh -vT git@github.com` 看有没有 offer `id_ed25519_github_campus` |
+| 连接卡住后超时 | 网络封了 22 端口。在 `~/.ssh/config` 的 `Host github.com` 段改成 `HostName ssh.github.com` + `Port 443` |
+| `Host key verification failed` | `ssh-keyscan github.com >> ~/.ssh/known_hosts` |
+| `Repository not found` | 仓库是私有的，需要 owner 在 Settings → Collaborators 里邀请你的 GitHub 账号 |
+
+> HTTPS 备选：`git clone https://github.com/jsnjf/campus-lost-found-trade.git`。但本机实测 HTTPS 到 github.com 不通（连接被重置）、只有 SSH 可用，走 HTTPS 前先确认自己的网络能打开仓库页面。
 
 ### 3.1 后端（仓库根目录）
 
@@ -150,8 +193,9 @@ web/src/
 
 ### 5.4 仓库与工具链
 
-- 本地 git 仓库已建立，`main` 上 5 次提交；`baseline-2026-12-09` 标签固定改造成起点。
-- 全仓 bundle 备份两份（`E:\CodexWork\backups\`、`D:\CodexWorkBackups\`），含还原说明。
+- 远端已就绪：`git@github.com:jsnjf/campus-lost-found-trade.git`，`main` 已推送（21 个提交），队友按 §3.0 克隆即可。
+- `baseline-2026-12-09` 标签指向远端初始提交 `40c82b4`（开工前的快照，便于对比总改动量）。
+- 全仓 bundle 备份两份（`E:\CodexWork\backups\`、`D:\CodexWorkBackups\`），含还原说明（推送前的兜底，现已可从远端恢复）。
 - `.gitattributes` 固定 `*.bat` / `*.cmd` 为 CRLF（否则 `start` 与括号块会解析失败）。
 - 轻量依赖已锁定：`requirements-backend.lock`（pip-compile 生成，53 包，`# via` 溯源）。源文件仍是 `requirements-backend.txt`，改依赖后须重新生成锁，命令在文件头部。
 - 文档路径不再写死本机绝对路径，统一"从仓库根目录执行 / `Set-Location web`"。
@@ -326,3 +370,4 @@ gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
 | 2026-12-09 | 公示期限调整入口（P1-4）：新增「到期待转售拾物」标签页 + 延长弹窗 | `web/src/views/TradeAdminView.vue`、`web/src/api/trade.ts`、`e2e/specs/trade-flow.spec.ts` | 新增只读 e2e 用例；全量 `3 passed (59.5s)`；原因码补中文映射 |
 | 2026-12-09 | 订单页接「联系拾得者」（P1-5，方案 A）：`OrderOut` 补 `source_found_id` | `app/schemas/trade.py`、`app/routers/trade.py`、`web/src/api/trade.ts`、`web/src/views/TradeOrdersView.vue`、`web/src/views/ContactDialog.vue`、`tests/test_circulation.py`、`e2e/specs/trade-flow.spec.ts` | 三处接口断言 `source_found_id` 指回来源拾物；e2e 真实开对话框 `3 passed (1.0m)`；门禁 7/7，pytest 523 passed |
 | 2026-12-09 | 推送到 GitHub（P0-1）：`rebase --onto origin/main 443e547` 重接 18 个提交 | 远端 `main` = `4590f30`；清理 `tests/_mvp_qa_3264.db-wal/-shm`；`baseline-2026-12-09` 改指 `40c82b4` 后推送 | `ssh -T` 认证通过；全新克隆验证 450 文件、无 `.db-wal`；`git status -sb` 与远端一致 |
+| 2026-12-09 | 手册补「队友怎么拿代码」一节（原 §3 直接从本地装依赖讲起，缺克隆步骤） | `docs/team-handoff.md`：新增 §3.0；§1 现状与 §5.4 仓库状态同步更新 | 含一次性 SSH 准备、克隆/日常同步命令、四种拉取失败现象对照表、HTTPS 不通的环境提示 |
