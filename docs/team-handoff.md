@@ -330,7 +330,7 @@ findstr "^pillow==" requirements.lock      # 必须还是 13.0.0
 
 | # | 事项 | 具体位置 | 为什么 |
 |---|---|---|---|
-| ~~P0-1~~ | ~~推送 GitHub 并让队友克隆~~ → **已完成（2026-12-09）** | 远端 `git@github.com:jsnjf/campus-lost-found-trade.git`，`main` = `4590f30`，20 个提交；基线标签 `baseline-2026-12-09` 指向远端初始提交 `40c82b4` | 实际做法：远端原本只有 1 个初始提交，内容与本地根快照一致（只多两个误入库的 SQLite 残留），因此用 `git rebase --onto origin/main 443e547` 把本地 18 个提交整体重接上去，零冲突，再把残留 `git rm --cached` 掉。已用全新克隆验证：450 个文件、无 `.db-wal`。队友用 `git clone git@github.com:jsnjf/campus-lost-found-trade.git` 即可（私有仓库需先在 Settings → Collaborators 邀请） |
+| ~~P0-1~~ | ~~推送 GitHub 并让队友克隆~~ → **已完成（2026-12-09）** | 远端 `git@github.com:jsnjf/campus-lost-found-trade.git`，`main` 已推送（持续追加提交，用 `git log` 看最新）；基线标签 `baseline-2026-12-09` 指向远端初始提交 `40c82b4` | 实际做法：远端原本只有 1 个初始提交，内容与本地根快照一致（只多两个误入库的 SQLite 残留），因此用 `git rebase --onto origin/main 443e547` 把本地 18 个提交整体重接上去，零冲突，再把残留 `git rm --cached` 掉。已用全新克隆验证：450 个文件、无 `.db-wal`。队友用 `git clone git@github.com:jsnjf/campus-lost-found-trade.git` 即可（私有仓库需先在 Settings → Collaborators 邀请） |
 | ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
 | ~~P0-4~~ | ~~统一两把锁的核心版本~~ → **已完成（2026-12-09）** | `requirements.lock` 以 `requirements-backend.lock` 为约束重新生成；CI 装 `requirements-dev.txt`、撤掉 nltk 豁免 | 后端 32 个包对齐到 0.166 系，ML 那一片（torch/torchvision/ultralytics/numpy）零变化；`filelock 4.0.3→4.4.1`、`setuptools 84.0.0→84.2.1` 修掉新披露漏洞；pip-audit 零豁免 0 漏洞；门禁 7/7。**重生成方法见 §6.4**（本机 HTTPS 到 GitHub 不通，需 SSH 重写，坑记在那里） |
 | ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 523 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
@@ -356,6 +356,7 @@ findstr "^pillow==" requirements.lock      # 必须还是 13.0.0
 
 - 真实 YOLO / YOLO-World / CLIP 权重未部署（未装 torch / ultralytics），识别走降级逻辑，不影响人工处理与交易闭环。
 - Docker 引擎未运行，部署文件齐备但未构建镜像、未云端发布。
+- **GitHub Actions 首轮尚未跑过**（2026-12-09）：仓库是 fork 来的，GitHub 默认禁用 fork 上的 workflow；且当时网络不稳，暂缓。`ci.yml` 已加 `workflow_dispatch`，启用方式：Actions 页面点「I understand my workflows, go ahead and enable them」→ 左侧选 **CI** → **Run workflow**。启用不会补跑历史提交，必须点一次手动触发或推新提交。**不阻塞交付**：CI 的每一步（ruff / pip-audit / 评测门禁 / pytest / vue-tsc / vitest）本地 `gate.bat` 都跑过且 7/7 全绿，见 §6.0；README 也只写了「CI 结果以 Actions 页面为准」，没有声称云端已绿。
 
 ---
 
