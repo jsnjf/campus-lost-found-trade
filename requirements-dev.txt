@@ -1,0 +1,17 @@
+# 本地门禁工具依赖（不是运行时依赖，也不要装进部署镜像）。
+#
+# 用途：让 `scripts/gate.ps1` 在每台机器上跑出与 CI 一致的结果。CI 里这两件是
+#       `pip install ruff pip-audit`（未锁版本），本文件把本地实际验证过的版本钉住，
+#       避免「队友 ruff 版本不同 → 报出不同问题」这类无法复现的争议。
+#
+# 安装：
+#   .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+#
+# 升级：改这里的版本号后跑一次 `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`
+#       并跑 `scripts/gate.ps1`，全绿再提交。升级 ruff 可能新增规则命中，
+#       处理方式见 ruff.toml 顶部的说明（优先改代码，确属风格噪音才加 ignore）。
+
+ruff==0.17.6
+
+# pip-audit 依赖带下划线发行名，写法与 `pip show` 一致才能被 pip 识别。
+pip_audit==2.10.1
