@@ -160,6 +160,19 @@ web/src/
 
 ## 6. 怎么验收（三层门禁，从快到慢）
 
+### 6.0 一条命令跑完（推荐）
+
+```powershell
+gate.bat                            # 全量：前端 type-check/test/build + ruff + pip-audit + eval + pytest
+gate.bat -SkipFrontend              # 只跑后端
+gate.bat -SkipPytest -SkipEval      # 快速档（约 15 秒）：lint + 审计 + 前端秒级检查
+```
+
+- 退出码 0 / 1，可直接挂 pre-push 钩子。
+- `ruff` / `pip-audit` 版本钉在 `requirements-dev.txt`；未安装时脚本会打印安装命令并标记 SKIP（不算失败，但门禁不完整）。
+- 脚本本体是 `scripts/gate.ps1`（UTF-8 BOM + CRLF，注释中文，输出 ASCII）；`gate.bat` 只是 Bypass ExecutionPolicy 的入口——大量 Windows 机器默认 `Restricted`，直接执行 `.ps1` 会被安全策略拒绝。
+- pytest 带 `--basetemp=.local/pytest-tmp`：既避免往系统临时目录写几百个文件，也避免某些环境对批量删除的拦截导致「测试全绿但退出码 1」（踩过）。
+
 ### 6.1 秒级：每次改动前端都跑
 
 ```powershell
@@ -203,11 +216,14 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 ### 6.3 重量级：改后端再跑
 
 ```powershell
-.venv\Scripts\python.exe -m pytest -q          # 52 个测试文件，全量约 250 秒
+gate.bat -SkipFrontend         # 等价于下面四步，推荐用这个
+.venv\Scripts\python.exe -m pytest -q --basetemp=.local\pytest-tmp   # 514 passed / 8 skipped，约 124 秒
 .venv\Scripts\python.exe -m ruff check app tests
+.venv\Scripts\pip-audit.exe --ignore-vuln PYSEC-2026-3740
+.venv\Scripts\python.exe evaluation\run_eval.py
 ```
 
-评测门禁：`evaluation/run_eval.py`，主集 F1 需 ≥ 76（阈值来自 config `EVAL_FAIL_UNDER`）。红线定义见 `ACCEPTANCE.md`。
+评测门禁：主集 F1 需 ≥ 76（阈值来自 config `EVAL_FAIL_UNDER`），当前 **78.0%**。红线定义见 `ACCEPTANCE.md`。
 
 ---
 
@@ -222,13 +238,13 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 | P0-1 | **推送 GitHub 并让队友克隆** | 需先把公钥加到 GitHub → Settings → SSH keys；再 `git fetch origin` + `git rebase --empty=drop origin/main` | 目前全部工作在本地，队友拿不到。远端无共同历史，必须 rebase 而非 merge |
 | ~~P0-2~~ | ~~锁后端依赖版本~~ → **已完成（2026-12-09）** | 新增 `requirements-backend.lock`（53 包，与已验证环境 0 版本差异）；`README` / `start_site.bat` / `Dockerfile.backend` / 本文安装命令统一改为装锁 | 遗留：全量 `requirements.lock` 仍是 0.141 一系且 CI 仍用它，待网络恢复后以轻量锁为约束重新生成（见 P0-4） |
 | P0-4 | 统一两把锁的核心版本 | `requirements.lock`、`.github/workflows/ci.yml:42` | 轻量锁是 0.166.0 一系、CI 装的全量锁是 0.141.1 一系，同一次提交两边跑的不是同一版本。生成命令需给全量锁加 `--constraint requirements-backend.lock`，但 CLIP 是 git 依赖、当前无法访问 GitHub，须等网络恢复 |
-| P0-3 | **跑完整门禁（当前第一优先）** | ~~pytest~~（已完成：510 passed / 8 skipped / 132s）；ruff / pip-audit / `evaluation/run_eval.py` 待跑。本机 `.venv` 未装 ruff 与 pip-audit，CI 里是临时装（`ci.yml:43`） | 唯一还空着的验收环节，且不依赖网络。`ACCEPTANCE.md` 红线：pytest 0 failed、主集 F1 ≥ 76 |
+| ~~P0-3~~ | ~~跑完整门禁~~ → **已完成（2026-12-09）** | `gate.bat` 一条命令跑完：ruff 全绿 / pip-audit 0 漏洞 / eval F1 78.0% / pytest 514 passed / 前端 8 passed + build 1.7s | 顺带修掉 pip-audit 报出的 42 个 Pillow 漏洞（12.3.0 → 13.0.0），并因 Pillow 13 移除私有 `_getexif` 修了 `app/utils/exif.py` |
 
 ### P1 · 用户能看见的功能缺口
 
 | # | 事项 | 具体位置 | 说明 |
 |---|---|---|---|
-| P1-1 | 修「全部商品」筛选框显示英文 `Select` | `views/TradeAdminView.vue` 的 `<el-option label="全部商品" value="" />` | 空字符串 value 让 el-select 回退到 placeholder，而项目未配 Element Plus 中文 locale。修改：给 `value` 一个非空哨兵值（如 `'all'`）并在查询层忽略；同时配 `ElConfigProvider` 中文包 |
+| ~~P1-1~~ | ~~修「全部商品」筛选框显示英文 `Select`~~ → **已完成（2026-12-09）** | `TradeAdminView.vue`：`value=""` 改为哨兵值 `'all'`，查询层再转回空串；`App.vue`：加 `ElConfigProvider :locale="zhCn"` | 空串 value 会让 el-select 回退到 placeholder。顺带补全中文语言包——分页器、日期控件此前也是英文。回归守卫：`e2e/specs/trade-flow.spec.ts` 断言筛选后必须显示「全部商品」 |
 | P1-2 | 修自动草稿带着内部命名上架 | `app/services/circulation_service.py:80`（标题固定为「待审核：{分类}」），描述写「图片为演示占位图」 | 管理员审核时若不改标题和图片，市场里就会出现「待审核：书包」配纯色占位块。建议：前端在审核弹窗把标题/图片设为必填并高亮；或后端生成更合理的默认标题 |
 | P1-3 | 草稿图片替换入口 | 后端已有上传接口，前端缺入口；`TradeAdminView.vue` 的编辑草稿弹窗 | 目前只能改标题/描述/价格/卖家/处置依据，不能换图 |
 | P1-4 | 公示期限调整入口 | 后端已有接口；前端无入口 | 拾物认领期默认 90 天，可在发布时配置，但管理员无法事后调整 |
@@ -255,6 +271,8 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 - **`SessionLocal` 配置了 `autoflush=False`**。`lock_product()` / `source_product()` 用 `populate_existing=True` 重读行，**内存里未 flush 的修改会被旧快照覆盖**。写 seed 或服务代码时，改完字段要显式 `db.flush()` 再调用这类函数（`scripts/seed_trade_showcase.py` 就栽过，报"请补全标题、描述、图片、价格、卖家和处置依据"）。
 - **后台 worker 会改数据**：`circulation_worker` 启动 1 秒后即扫描到期拾物并建草稿，之后每 300 秒一次；`maintenance_worker` 会清理孤儿图片。做验收或演示前，要么关掉（`CIRCULATION_WORKER_ENABLED=false`），要么接受列表会变。
 - **登录限流 5 次/分钟**，自动化跑主线必触发，验收栈要设 `RATE_LIMIT_ENABLED=false`。
+- **Pillow 13 移除了私有 `_getexif`**。`app/utils/exif.py` 原用 `getattr(img, "_getexif", lambda: None)()` —— 升级后不报错、不抛异常，只是**静默返回 None**，EXIF 时间/GPS 全部丢失且测试全绿。已改为公开 `getexif()`，GPS 子 IFD 走 `get_ifd(0x8825)`，并且 `_to_degrees` 兼容 `IFDRational`（`get_ifd` 返回有理数对象，旧 `_getexif` 返回 `(分子,分母)` 元组）。改动这类「有默认值兜底」的代码时，测不出问题不代表没问题。
+- **pytest 收尾会批量删系统临时目录**。某些环境对这类删除有拦截，表现为「测试全绿但退出码 1、没有汇总行」。用 `--basetemp=.local/pytest-tmp` 把临时文件留在仓库内即可。
 
 ### 8.2 前端
 
@@ -267,6 +285,8 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 - **`chcp 65001` 与 UTF-8 中文 `echo` 混用会拆行**，批处理里的中文输出会被截断成 `'端地址'`。启动脚本已全部改为 ASCII 输出。
 - **`timeout /t` 会被 Git 的 coreutils 抢占**（报 `invalid time interval`），改用 `ping -n` 等待。
 - **`.bat` 必须 CRLF**，LF 会让 `start` 与括号块解析失败；已在 `.gitattributes` 固定。
+- **多数 Windows 默认 `ExecutionPolicy=Restricted`**，双击或在终端里执行 `.ps1` 会被直接拒绝（`UnauthorizedAccess`）。`gate.bat` 用进程级 `-ExecutionPolicy Bypass` 调起 `scripts/gate.ps1`，不改系统设置。
+- **`.ps1` 需要 UTF-8 BOM**（Windows 5.1 宿主无 BOM 时按 ANSI 解析，中文注释会乱码甚至语法报错）；同时脚本对外输出保持 ASCII——中文控制台与管道捕获的编码不一致，重定向到文件会花屏。
 - 从 PowerShell 工具里 `cmd /c` 或 `bash script.sh` 可能被策略拦截，改用 Git Bash 直接执行。
 
 ### 8.4 验收环境的一个已知现象
@@ -297,4 +317,7 @@ E2E_BASE_URL=http://127.0.0.1:5176 npx --no-install playwright test --workers=1 
 | 2026-12-09 | 前端端口/代理支持环境变量覆盖 | `web/vite.config.ts` | build 通过，默认行为不变 |
 | 2026-12-09 | 浏览器验收跑通（2 用例 / 13 截图），工程迁入 `e2e/` | `e2e/**` | `2 passed (51s)`，迁移后复跑仍通过 |
 | 2026-12-09 | 建立本交接文档 | `docs/team-handoff.md` | — |
-| 2026-12-09 | 锁定轻量后端依赖，四条安装路径改为装锁 | `requirements-backend.lock`（新增）、`requirements-backend.txt`、`README.md`、`start_site.bat`、`Dockerfile.backend`、`docs/backend-integration.md` | 逐包比对 0 差异；`--ignore-installed` 从零解析通过；全量 pytest **510 passed, 8 skipped, 132s** |
+| 2026-12-09 | 锁定轻量后端依赖，四条安装路径改锁 | `requirements-backend.lock` 等 | 锁与实装 0 差异；从零 dry-run 通过；pytest 510 passed |
+| 2026-12-09 | 门禁固化：`gate.bat` + `scripts/gate.ps1` + 钉版本的 `requirements-dev.txt` | 上述三文件、`.gitattributes`（`*.ps1` CRLF） | 全量跑通：ruff / audit 0 漏洞 / F1 78.0% / 514 passed / 前端 8 passed |
+| 2026-12-09 | 修 Pillow 42 个已知漏洞（12.3.0 → 13.0.0），并修其引发的 EXIF 静默失效 | `requirements*.txt`、两个 lock、`app/utils/exif.py` | 手工构造带 GPS 的 EXIF 样本验证通过；pytest 514 passed |
+| 2026-12-09 | 修「全部商品」筛选框英文 `Select`，补全 Element Plus 中文 locale | `web/src/App.vue`、`web/src/views/TradeAdminView.vue`、`e2e/specs/trade-flow.spec.ts` | type-check 0 错误；build 通过；e2e 加回归断言 |

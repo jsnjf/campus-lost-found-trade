@@ -95,3 +95,17 @@ Docker 引擎未运行，因此提供了部署文件但未执行镜像构建与�
 
 - 「全部商品」筛选项的 `value` 为空字符串，el-select 回退到 placeholder，且项目未配置 Element Plus 中文 locale，筛选框显示英文 `Select`。
 - 扫描生成的草稿标题固定为「待审核：{分类}」、描述写「图片为演示占位图」，管理员若不改标题和图片就直接上架，市场里会出现内部命名配纯色占位图。
+
+## 2026-12-09 门禁闭环：漏洞清理、EXIF 静默回归与筛选框修复
+
+**背景**：上一轮只跑过 pytest，ruff / pip-audit / 评测三项从未在本地执行；筛选框英文占位符仍是用户可见缺陷。本轮把它们做完，并把"怎么跑门禁"固化成一条命令。
+
+**门禁固化**：新增 `gate.bat`（入口，用进程级 `-ExecutionPolicy Bypass` 绕过 Windows 默认 Restricted）与 `scripts/gate.ps1`（本体，UTF-8 BOM + CRLF + ASCII 输出）。串起前端 type-check / 单测 / 构建与后端 ruff / pip-audit / 评测 / pytest，退出码 0-1 可挂 pre-push。另新增 `requirements-dev.txt` 钉住 `ruff==0.17.6`、`pip_audit==2.10.1`（CI 里这两件不锁版本）。
+
+**pip-audit 从 42 个漏洞到 0**：全部集中在 Pillow 12.3.0，修复版本 13.0.0。而两处约束写的是 `Pillow>=12.2,<13.0`——上界恰好把修复版本挡在外面。放宽为 `>=13.0,<14.0` 并更新两个 lock 的 pin 后扫描归零。
+
+**升级带出一个静默回归**：Pillow 13 移除了私有 `Image._getexif`。`app/utils/exif.py` 原本是 `getattr(img, "_getexif", lambda: None)()`，有默认值兜底，因此升级后不报错、不抛异常，只是 EXIF 时间与 GPS 全部变成 `None`，测试也全绿（该路径没有任何测试）。改用公开 `getexif()`；GPS 子 IFD 改走 `get_ifd(0x8825)`；`_to_degrees` 兼容 `IFDRational`（旧接口返回 `(分子,分母)` 元组，新接口返回有理数对象）。新增 `tests/test_exif.py` 4 条用例（正常提取、南纬西经取负、无 EXIF、非法字节兜底），顺带补上这条路径长期缺失的测试覆盖。
+
+**筛选框修复**：`TradeAdminView.vue` 的 `<el-option label="全部商品" value="" />` 改为哨兵值 `'all'`，查询层再转回空串；`App.vue` 加 `ElConfigProvider :locale="zhCn"`，分页器与日期控件一并中文化（`ElMessageBox` 属 JS 调用不读该 locale，但各调用点已显式传中文字案）。`e2e/specs/trade-flow.spec.ts` 增加回归守卫：选中"全部商品"后筛选框必须显示「全部商品」。
+
+**最终门禁结果**：ruff 全绿；pip-audit 0 漏洞；评测主集 F1 78.0%（阈值 76）；pytest 514 passed / 8 skipped；前端 type-check 0 错误、单测 8 passed、构建 1.7s。

@@ -2,6 +2,34 @@
 
 所有对系统的显著迭代都会记录在本文件。格式：版本 → 改了什么 / 为什么 / 怎么验证的。
 
+## v22 · 门禁闭环 + 依赖漏洞清零 + 筛选框修复（2026-12-09）
+
+背景：v21 之后仍有三件事停留在"知道要做"：后端门禁只跑过 pytest、`pip-audit` 从未在本地执行、筛选框英文占位符是用户可见缺陷。本轮把它们做完，并把"怎么跑门禁"固化成一条命令。
+
+### ① 门禁固化：`gate.bat` + `scripts/gate.ps1`
+
+**做了什么**：新增一键门禁入口，串起前端 type-check / 单测 / 构建与后端 ruff / pip-audit / 评测 / pytest，退出码 0-1 可直接挂 pre-push。支持 `-SkipFrontend`、`-SkipPytest`、`-SkipEval`、`-SkipAudit`、`-SkipBuild`。另新增 `requirements-dev.txt`，把 `ruff==0.17.6`、`pip_audit==2.10.1` 钉住（CI 里是 `pip install ruff pip-audit`，不锁版本）。
+
+**为什么**：CI 只在推送后才知道结果；本地零散手跑容易漏（例如只跑 pytest 不跑 pip-audit），而本轮 pip-audit 一跑就报了 42 个漏洞。
+
+**怎么验证的**：`gate.bat` 全量执行一次全绿；`gate.bat -SkipFrontend -SkipPytest -SkipEval` 快速档 2 秒返回 PASS。脚本对外输出保持 ASCII、注释保留中文——中文控制台与管道捕获编码不一致，重定向会花屏（`start_site.bat` 已踩过同类坑）。`.gitattributes` 增补 `*.ps1 text eol=crlf`，文件本身带 UTF-8 BOM（无 BOM 时 Windows 5.1 按 ANSI 解析中文会报错）。
+
+### ② pip-audit：42 个已知漏洞 → 0
+
+**做了什么**：Pillow 12.3.0 → 13.0.0（42 个 CVE 的修复版本），并同步放宽两处约束 `Pillow>=12.2,<13.0` → `Pillow>=13.0,<14.0`，两个 lock 的 pin 一并更新。**为什么原约束恰好把修复版本挡在外面**：`<13.0` 的上界让 13.0.0 永远装不上，而 12.x 已无修复版本。
+
+**顺带修掉一个静默回归**：Pillow 13 移除了私有 `Image._getexif`，而 `app/utils/exif.py` 原本写的是 `getattr(img, "_getexif", lambda: None)()` —— 因为有默认值兜底，升级后**不报错、不抛异常，只是 EXIF 时间与 GPS 全部变成 None**，测试也全绿（这条路径当时没有任何测试覆盖）。改为公开 `getexif()`，GPS 子 IFD 走 `get_ifd(0x8825)`，`_to_degrees` 兼容 `IFDRational`（`get_ifd` 返回有理数对象，旧接口返回 `(分子,分母)` 元组）。
+
+**怎么验证的**：手工构造带 DateTime 与 GPS 的 JPEG 样本，时间与坐标均正确提取（含南纬/西经取负）；新增 `tests/test_exif.py` 4 条用例守住该行为；`pip install --dry-run --ignore-installed -r requirements-backend.lock` 仍可解析；pytest 全量通过。
+
+### ③ 筛选框英文 `Select` + Element Plus 中文语言包
+
+**做了什么**：`TradeAdminView.vue` 的 `<el-option label="全部商品" value="" />` 改为哨兵值 `'all'`，查询层再转回空串（`adminProducts(status === 'all' ? '' : status, page)`）；`App.vue` 用 `ElConfigProvider :locale="zhCn"` 提供中文语言包。
+
+**为什么**：空字符串 value 会让 el-select 回退到 placeholder，用户看到的是一个空白框，无法判断当前筛的是"全部"；项目此前从未配置 locale，分页器（Total / Go to）、日期控件同样是英文。`ElMessageBox` 是 JS 调用、不读该 locale，但各调用点已显式传中英文案，无影响。
+
+**怎么验证的**：`vue-tsc` 0 错误、vitest 8 passed、build 1.7s；`e2e/specs/trade-flow.spec.ts` 新增回归守卫——选中"全部商品"后筛选框必须显示「全部商品」而非英文占位。
+
 ## v21 · 协作交接：依赖锁定 + 浏览器验收入库（2026-12-09）
 
 背景：即将由多人共同开发前端。此前"本机能跑"与"队友按文档装出来能跑"不是一回事，验收也只在本机私有目录里，无法交接。

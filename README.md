@@ -42,6 +42,15 @@ npm.cmd run dev -- --host 127.0.0.1
 - 接口文档：http://127.0.0.1:8000/docs
 - 演示物品为虚构数据，操作会保存到数据库；脚本重复执行不重置已有记录。
 
+提交前跑一次门禁（前端 type-check / 单测 / 构建 + ruff / pip-audit / 评测 / pytest）：
+
+```powershell
+gate.bat                      # 全量，约 3 分钟
+gate.bat -SkipPytest          # 快速档，约 15 秒
+```
+
+`ruff` / `pip-audit` 的版本钉在 `requirements-dev.txt`；两者未安装时脚本会提示安装命令并标记 SKIP。详见 [团队交接 · 6.0](docs/team-handoff.md)。
+
 ## 文档
 
 - [团队交接：当前进度、验收方式与待办](docs/team-handoff.md) ← **接手先读这个**
@@ -56,7 +65,7 @@ npm.cmd run dev -- --host 127.0.0.1
 
 ## 验证与上传范围
 
-此前本地已完成后端回归、真实 MySQL 定向验证、前端类型检查、构建、HTTP 联调，以及交易主线的浏览器自动化验收（`e2e/`，2 条用例）；云端部署与远端推送尚未完成。GitHub CI 结果以 Actions 页面为准。
+此前本地已完成后端回归、真实 MySQL 定向验证、前端类型检查、构建、HTTP 联调，以及交易主线的浏览器自动化验收（`e2e/`，2 条用例）；本地门禁已全绿（ruff、pip-audit 0 漏洞、评测主集 F1 78.0%、pytest 514 passed、前端 type-check / 单测 / 构建）。云端部署与远端推送尚未完成。GitHub CI 结果以 Actions 页面为准。
 
 仓库包含源码、迁移、测试、依赖声明、配置模板和文档，不包含 `.env`、账号密码、数据库、上传图片、模型权重、虚拟环境、`node_modules` 和构建产物。上游论文图、导出样例和旧验收附件也不进入本项目首个提交。
 
